@@ -203,32 +203,12 @@ void IIViewer::loadNetworkImage(const QUrl &url, int scrollArea)
                 return;
             }
 
-            const int other = (scrollArea == LEFT_IMG_WIDGET) ? RIGHT_IMG_WIDGET : LEFT_IMG_WIDGET;
-            if (!openedFile.at(other).isEmpty() && image.size() != originSize.at(other))
+            const QString urlStr = url.toString(); // 标题栏显示 URL
+            if (!commitLoadedImage(scrollArea, urlStr, image.size(), false,
+                                   [&image](ImageWidget *widget) { widget->setPixmap(image); },
+                                   false))
             {
-                QMessageBox::warning(this, tr("warning"), tr("image0 size != image1 size"),
-                    QMessageBox::StandardButton::Ok);
                 return;
-            }
-
-            const QString urlStr = url.toString();
-            if (scrollArea == LEFT_IMG_WIDGET)
-            {
-                onCloseLeftFileAction();
-                openedFile.at(0) = urlStr; // 标题栏显示 URL
-                originSize.at(0) = image.size();
-                ui.imageLabel.at(LEFT_IMG_WIDGET)->imgName = &openedFile.at(0);
-                ui.imageLabel.at(LEFT_IMG_WIDGET)->setPixmap(image);
-                loadFilePostProcessLayoutAndScrollValue(LEFT_IMG_WIDGET);
-            }
-            else
-            {
-                onCloseRightFileAction();
-                openedFile.at(1) = urlStr;
-                originSize.at(1) = image.size();
-                ui.imageLabel.at(RIGHT_IMG_WIDGET)->imgName = &openedFile.at(1);
-                ui.imageLabel.at(RIGHT_IMG_WIDGET)->setPixmap(image);
-                loadFilePostProcessLayoutAndScrollValue(RIGHT_IMG_WIDGET);
             }
 
             masterScrollarea = ui.scrollArea.at(scrollArea);

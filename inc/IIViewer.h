@@ -9,6 +9,7 @@
 #include <QUrl>
 #include <QPushButton>
 #include <QNetworkAccessManager>
+#include <functional>
 
 class QScreen;
 class QWindow;
@@ -42,24 +43,40 @@ private:
     void applyNativeSnapLayout();
     void refreshNativeShadow();
     void initNativeFrame();
-    void loadFile(const QString &fileName, int scrollArea);
+    enum class ImageFileFormat
+    {
+        Unsupported,
+        Standard,
+        Heif,
+        Raw,
+        Pnm,
+        Pgm,
+        Yuv,
+        Rgb,
+        Dng
+    };
+    static ImageFileFormat detectImageFormat(const QString &fileName);
+    bool openLocalFile(const QString &filePath, int pane, bool updateWorkPath = false);
+    bool reloadPane(int pane);
+    void closeFile(int pane);
+    bool commitLoadedImage(int pane, const QString &fileName, const QSize &imageSize,
+                           bool reload, const std::function<void(ImageWidget *)> &applyPixmap,
+                           bool addToHistory = true);
+    bool loadFile(const QString &fileName, int scrollArea, bool reload = false);
     void loadNetworkImage(const QUrl &url, int scrollArea);
     static bool isRemoteUrl(const QString &s);
-    void reLoadFile(int scrollArea);
-    void loadYuvFile(const QString &fileName, int scrollArea, bool reload=false);
-    void loadRgbFile(const QString &fileName, int scrollArea, bool reload=false);
-    void loadRawFile(const QString &fileName, int scrollArea, bool reload=false);
-    void loadPnmFile(const QString &fileName, int scrollArea, bool reload=false);
-    void loadPgmFile(const QString &fileName, int scrollArea, bool reload=false);
-    void loadHeifFile(const QString &fileName, int scrollArea, bool reload=false);
-    void loadDngFile(const QString &fileName, int scrollArea, bool reload=false);
+    bool loadStandardImageFile(const QString &fileName, int scrollArea, bool reload, bool autoTransform);
+    bool loadYuvFile(const QString &fileName, int scrollArea, bool reload = false);
+    bool loadRgbFile(const QString &fileName, int scrollArea, bool reload = false);
+    bool loadRawFile(const QString &fileName, int scrollArea, bool reload = false);
+    bool loadPnmFile(const QString &fileName, int scrollArea, bool reload = false);
+    bool loadPgmFile(const QString &fileName, int scrollArea, bool reload = false);
+    bool loadHeifFile(const QString &fileName, int scrollArea, bool reload = false);
+    bool loadDngFile(const QString &fileName, int scrollArea, bool reload = false);
     void loadFilePostProcessLayoutAndScrollValue(int leftOrRight);
-    void setImage(QString &image, int leftOrRight);
-    void setYuvImage(QString &imageName, YuvType tp, int bitDepth, int width, int height, int pixSize, int leftOrRight);
-    void setRgbImage(QString &imageName, int bitDepth, int width, int height, int pixSize, int leftOrRight);
-    void setRawImage(QString &image, BayerPatternType bay, ByteOrderType order, int bitDepth, bool compact, int width, int height, int leftOrRight);
-    void setDngRawImage(QString &image, BayerPatternType bay, ByteOrderType order, int bitDepth, bool compact, int width, int height, int leftOrRight, const uint8_t* raw_buffer);
-    void setDngPnmImage(QString &imageName, int bitDepth, int width, int height, int leftOrRight, const uint8_t* rgb_buffer);
+    void resetEmptyContainerSize(int pane, bool requireVisible = false);
+    void applyWorkAreaMode(bool doubleMode);
+    void toggleDockWidget(QDockWidget *dock, bool checked);
     void openGivenFileFromCmdArgv(QString& image);
     void addFileToHistory(const QString &filePath);
     void scrollToPixelPos(const QPoint& pixelPos);

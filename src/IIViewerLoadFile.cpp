@@ -7,7 +7,7 @@
 #include <libheif/heif.h>
 #include <dng/dng_parser.h>
 
-void IIViewer::loadRgbFile(const QString &fileName, int scrollArea, bool reload)
+bool IIViewer::loadRgbFile(const QString &fileName, int scrollArea, bool reload)
 {
     RgbFileInfoDlg dlg(this);
 
@@ -17,7 +17,7 @@ void IIViewer::loadRgbFile(const QString &fileName, int scrollArea, bool reload)
 
     if (dlg.exec() != RgbFileInfoDlg::Accepted)
     {
-        return;
+        return false;
     }
 
     const int bitDepth = dlg.ui.bitDepthSpinBox->value();
@@ -33,7 +33,7 @@ void IIViewer::loadRgbFile(const QString &fileName, int scrollArea, bool reload)
     else
     {
         QMessageBox::warning(this, tr("error"), tr("rgb bits > 16"), QMessageBox::StandardButton::Ok);
-        return;
+        return false;
     }
 
     const int width = dlg.ui.widthLineEdit->text().toInt();
@@ -50,55 +50,16 @@ void IIViewer::loadRgbFile(const QString &fileName, int scrollArea, bool reload)
     if (totalSize > rgbFileSize)
     {
         QMessageBox::warning(this, tr("error"), tr("rgb file size < your require"), QMessageBox::StandardButton::Ok);
-        return;
+        return false;
     }
-    if (scrollArea == LEFT_IMG_WIDGET)
-    {
-        if (!openedFile.at(1).isEmpty())
-        {
-            if (QSize(width, height) != originSize.at(1))
-            {
-                QMessageBox::warning(this, tr("warning"), tr("image0 size != image1 size"), QMessageBox::StandardButton::Ok);
-                return;
-            }
-        }
-        if(!reload)
-        {
-            onCloseLeftFileAction();
-        }
-        openedFile.at(0) = fileName;
-        originSize.at(0) = QSize(width, height);
-        setRgbImage(openedFile.at(0), bitDepth, width, height, pixSize, LEFT_IMG_WIDGET);
-        if(!reload) {
-            loadFilePostProcessLayoutAndScrollValue(LEFT_IMG_WIDGET);
-            addFileToHistory(fileName);
-        }
-    }
-    else if (scrollArea == RIGHT_IMG_WIDGET)
-    {
-        if (!openedFile.at(0).isEmpty())
-        {
-            if (QSize(width, height) != originSize.at(0))
-            {
-                QMessageBox::warning(this, tr("warning"), tr("image0 size != image1 size"), QMessageBox::StandardButton::Ok);
-                return;
-            }
-        }
-        if(!reload)
-        {
-            onCloseRightFileAction();
-        }
-        openedFile.at(1) = fileName;
-        originSize.at(1) = QSize(width, height);
-        setRgbImage(openedFile.at(1), bitDepth, width, height, pixSize, RIGHT_IMG_WIDGET);
-        if(!reload) {
-            loadFilePostProcessLayoutAndScrollValue(RIGHT_IMG_WIDGET);
-            addFileToHistory(fileName);
-        }
-    }
+
+    return commitLoadedImage(scrollArea, fileName, QSize(width, height), reload,
+                             [bitDepth, width, height, pixSize](ImageWidget *widget) {
+                                 widget->setRgbPixmap(bitDepth, width, height, pixSize);
+                             });
 }
 
-void IIViewer::loadYuvFile(const QString &fileName, int scrollArea, bool reload) // NOLINT(readability-function-cognitive-complexity)
+bool IIViewer::loadYuvFile(const QString &fileName, int scrollArea, bool reload) // NOLINT(readability-function-cognitive-complexity)
 {
     YuvFileInfoDlg dlg(this);
 
@@ -113,7 +74,7 @@ void IIViewer::loadYuvFile(const QString &fileName, int scrollArea, bool reload)
 
     if (dlg.exec() != YuvFileInfoDlg::Accepted)
     {
-        return;
+        return false;
     }
 
     const int bitDepth = dlg.ui.bitDepthSpinBox->value();
@@ -129,7 +90,7 @@ void IIViewer::loadYuvFile(const QString &fileName, int scrollArea, bool reload)
     else
     {
         QMessageBox::warning(this, tr("error"), tr("yuv bits > 16"), QMessageBox::StandardButton::Ok);
-        return;
+        return false;
     }
 
     const int width = dlg.ui.widthLineEdit->text().toInt();
@@ -203,55 +164,16 @@ void IIViewer::loadYuvFile(const QString &fileName, int scrollArea, bool reload)
     if (totalSize > yuvFileSize)
     {
         QMessageBox::warning(this, tr("error"), tr("yuv file size < your require"), QMessageBox::StandardButton::Ok);
-        return;
+        return false;
     }
-    if (scrollArea == LEFT_IMG_WIDGET)
-    {
-        if (!openedFile.at(1).isEmpty())
-        {
-            if (QSize(width, height) != originSize.at(1))
-            {
-                QMessageBox::warning(this, tr("warning"), tr("image0 size != image1 size"), QMessageBox::StandardButton::Ok);
-                return;
-            }
-        }
-        if(!reload)
-        {
-            onCloseLeftFileAction();
-        }
-        openedFile.at(0) = fileName;
-        originSize.at(0) = QSize(width, height);
-        setYuvImage(openedFile.at(0), yuv_tp, bitDepth, width, height, pixSize, LEFT_IMG_WIDGET);
-        if(!reload) { 
-            loadFilePostProcessLayoutAndScrollValue(LEFT_IMG_WIDGET);
-            addFileToHistory(fileName);
-        }
-    }
-    else if (scrollArea == RIGHT_IMG_WIDGET)
-    {
-        if (!openedFile.at(0).isEmpty())
-        {
-            if (QSize(width, height) != originSize.at(0))
-            {
-                QMessageBox::warning(this, tr("warning"), tr("image0 size != image1 size"), QMessageBox::StandardButton::Ok);
-                return;
-            }
-        }
-        if(!reload)
-        {
-            onCloseRightFileAction();
-        }
-        openedFile.at(1) = fileName;
-        originSize.at(1) = QSize(width, height);
-        setYuvImage(openedFile.at(1), yuv_tp, bitDepth, width, height, pixSize, RIGHT_IMG_WIDGET);
-        if(!reload) { 
-            loadFilePostProcessLayoutAndScrollValue(RIGHT_IMG_WIDGET);
-            addFileToHistory(fileName);
-        }
-    }
+
+    return commitLoadedImage(scrollArea, fileName, QSize(width, height), reload,
+                             [yuv_tp, bitDepth, width, height, pixSize](ImageWidget *widget) {
+                                 widget->setPixmap(yuv_tp, bitDepth, width, height, pixSize);
+                             });
 }
 
-void IIViewer::loadRawFile(const QString &fileName, int scrollArea, bool reload) // NOLINT(readability-function-cognitive-complexity)
+bool IIViewer::loadRawFile(const QString &fileName, int scrollArea, bool reload) // NOLINT(readability-function-cognitive-complexity)
 {
     RawFileInfoDlg dlg(this);
     switch (settings.rawByType)
@@ -323,7 +245,7 @@ void IIViewer::loadRawFile(const QString &fileName, int scrollArea, bool reload)
 
     if (dlg.exec() != RawFileInfoDlg::Accepted)
     {
-        return;
+        return false;
     }
     BayerPatternType bay = BayerPatternType::BAYER_UNKNOW;
     if (dlg.ui.RGGBRadioButton->isChecked())
@@ -425,179 +347,40 @@ void IIViewer::loadRawFile(const QString &fileName, int scrollArea, bool reload)
         if(width * height * bitDepth / BIT8 > rawFileSize)
         {
             QMessageBox::information(this, tr("error"), tr("raw file size < your input"), QMessageBox::StandardButton::Ok);
-            return;
+            return false;
         }
     }
     else if (static_cast<qint64>(pixSize) * width * height > rawFileSize)
     {
         QMessageBox::information(this, tr("error"), tr("raw file size < your input"), QMessageBox::StandardButton::Ok);
-        return;
+        return false;
     }
-    if (scrollArea == LEFT_IMG_WIDGET)
-    {
-        if (!openedFile.at(1).isEmpty())
-        {
-            if (QSize(width, height) != originSize.at(1))
-            {
-                QMessageBox::warning(this, tr("warning"), tr("image0 size != image1 size"), QMessageBox::StandardButton::Ok);
-                return;
-            }
-        }
-        if(!reload)
-        {
-            onCloseLeftFileAction();
-        }
-        openedFile.at(0) = fileName;
-        originSize.at(0) = QSize(width, height);
-        setRawImage(openedFile.at(0), bay, order, bitDepth, raw_compact, width, height, LEFT_IMG_WIDGET);
-        if(!reload) { 
-            loadFilePostProcessLayoutAndScrollValue(LEFT_IMG_WIDGET); 
-            addFileToHistory(fileName);
-        }
-    }
-    else if (scrollArea == RIGHT_IMG_WIDGET)
-    {
-        if (!openedFile.at(0).isEmpty())
-        {
-            if (QSize(width, height) != originSize.at(0))
-            {
-                QMessageBox::warning(this, tr("warning"), tr("image0 size != image1 size"), QMessageBox::StandardButton::Ok);
-                return;
-            }
-        }
-        if(!reload)
-        {
-            onCloseRightFileAction();
-        }
-        openedFile.at(1) = fileName;
-        originSize.at(1) = QSize(width, height);
-        setRawImage(openedFile.at(1), bay, order, bitDepth, raw_compact, width, height, RIGHT_IMG_WIDGET);
-        if(!reload) { 
-            loadFilePostProcessLayoutAndScrollValue(RIGHT_IMG_WIDGET);
-            addFileToHistory(fileName);
-        }
-    }
+
+    return commitLoadedImage(scrollArea, fileName, QSize(width, height), reload,
+                             [bay, order, bitDepth, raw_compact, width, height](ImageWidget *widget) {
+                                 widget->setPixmap(bay, order, bitDepth, raw_compact, width, height);
+                             });
 }
 
-void IIViewer::loadPnmFile(const QString &fileName, int scrollArea, bool reload)
+bool IIViewer::loadPnmFile(const QString &fileName, int scrollArea, bool reload)
 {
-    const QImageReader reader(fileName);
-    if (!reader.canRead())
-    {
-        const QString txt_info = QString("can not open ") + fileName + QString(" as image!");
-        QMessageBox::information(this, tr("error"), txt_info, QMessageBox::StandardButton::Ok);
-        return;
-    }
-    if (scrollArea == LEFT_IMG_WIDGET)
-    {
-        if (!openedFile.at(1).isEmpty())
-        {
-            if (reader.size() != originSize.at(1))
-            {
-                QMessageBox::warning(this, tr("warning"), tr("image0 size != image1 size"), QMessageBox::StandardButton::Ok);
-                return;
-            }
-        }
-        if(!reload)
-        {
-            onCloseLeftFileAction();
-        }
-        openedFile.at(0) = fileName;
-        originSize.at(0) = reader.size();
-        setImage(openedFile.at(0), LEFT_IMG_WIDGET); // 使用openedFile，因为imagewidget会存储它的指针
-        if(!reload) { 
-            loadFilePostProcessLayoutAndScrollValue(LEFT_IMG_WIDGET);
-            addFileToHistory(fileName);
-        }
-    }
-    else if (scrollArea == RIGHT_IMG_WIDGET)
-    {
-        if (openedFile.at(0).length() > 0)
-        {
-            if (reader.size() != originSize.at(0))
-            {
-                QMessageBox::warning(this, tr("warning"), tr("image0 size != image1 size"), QMessageBox::StandardButton::Ok);
-                return;
-            }
-        }
-        if(!reload)
-        {
-            onCloseRightFileAction();
-        }
-        openedFile.at(1) = fileName;
-        originSize.at(1) = reader.size();
-        setImage(openedFile.at(1), RIGHT_IMG_WIDGET); // 使用openedFile，因为imagewidget会存储它的指针
-        if(!reload) { 
-            loadFilePostProcessLayoutAndScrollValue(RIGHT_IMG_WIDGET);
-            addFileToHistory(fileName);
-        }
-    }
+    return loadStandardImageFile(fileName, scrollArea, reload, false);
 }
 
-void IIViewer::loadPgmFile(const QString &fileName, int scrollArea, bool reload)
+bool IIViewer::loadPgmFile(const QString &fileName, int scrollArea, bool reload)
 {
-    const QImageReader reader(fileName);
-    if (!reader.canRead())
-    {
-        const QString txt_info = QString("can not open ") + fileName + QString(" as image!");
-        QMessageBox::information(this, tr("error"), txt_info, QMessageBox::StandardButton::Ok);
-        return;
-    }
-    if (scrollArea == LEFT_IMG_WIDGET)
-    {
-        if (!openedFile.at(1).isEmpty())
-        {
-            if (reader.size() != originSize.at(1))
-            {
-                QMessageBox::warning(this, tr("warning"), tr("image0 size != image1 size"), QMessageBox::StandardButton::Ok);
-                return;
-            }
-        }
-        if(!reload)
-        {
-            onCloseLeftFileAction();
-        }
-        openedFile.at(0) = fileName;
-        originSize.at(0) = reader.size();
-        setImage(openedFile.at(0), LEFT_IMG_WIDGET); // 使用openedFile，因为imagewidget会存储它的指针
-        if(!reload) { 
-            loadFilePostProcessLayoutAndScrollValue(LEFT_IMG_WIDGET);
-            addFileToHistory(fileName);
-        }
-    }
-    else if (scrollArea == RIGHT_IMG_WIDGET)
-    {
-        if (openedFile.at(0).length() > 0)
-        {
-            if (reader.size() != originSize.at(0))
-            {
-                QMessageBox::warning(this, tr("warning"), tr("image0 size != image1 size"), QMessageBox::StandardButton::Ok);
-                return;
-            }
-        }
-        if(!reload)
-        {
-            onCloseRightFileAction();
-        }
-        openedFile.at(1) = fileName;
-        originSize.at(1) = reader.size();
-        setImage(openedFile.at(1), RIGHT_IMG_WIDGET); // 使用openedFile，因为imagewidget会存储它的指针
-        if(!reload) { 
-            loadFilePostProcessLayoutAndScrollValue(RIGHT_IMG_WIDGET);
-            addFileToHistory(fileName);
-        }
-    }
+    return loadStandardImageFile(fileName, scrollArea, reload, false);
 }
 
-void IIViewer::loadHeifFile(const QString &fileName, int scrollArea, bool reload) // NOLINT(readability-function-cognitive-complexity)
+bool IIViewer::loadHeifFile(const QString &fileName, int scrollArea, bool reload) // NOLINT(readability-function-cognitive-complexity)
 {
     // Load HEIC image using libheif
     heif_context* ctx = heif_context_alloc();
-    if (ctx != nullptr)
+    if (ctx == nullptr)
     {
         const QString t_info = QString("Failed to allocate heif context for ") + fileName;
         QMessageBox::information(this, tr("error"), t_info, QMessageBox::StandardButton::Ok);
-        return;
+        return false;
     }
 
     heif_error error = heif_context_read_from_file(ctx, fileName.toUtf8().constData(), nullptr);
@@ -606,7 +389,7 @@ void IIViewer::loadHeifFile(const QString &fileName, int scrollArea, bool reload
         const QString t_info = QString("Failed to read HEIC file: ") + fileName + QString("\nError: ") + error.message;
         QMessageBox::information(this, tr("error"), t_info, QMessageBox::StandardButton::Ok);
         heif_context_free(ctx);
-        return;
+        return false;
     }
 
     heif_image_handle* handle = nullptr; // NOLINT(misc-const-correctness)
@@ -616,90 +399,33 @@ void IIViewer::loadHeifFile(const QString &fileName, int scrollArea, bool reload
         const QString t_info = QString("Failed to get primary image handle from ") + fileName;
         QMessageBox::information(this, tr("error"), t_info, QMessageBox::StandardButton::Ok);
         heif_context_free(ctx);
-        return;
+        return false;
     }
 
     const int width = heif_image_handle_get_width(handle);
     const int height = heif_image_handle_get_height(handle);
-
-    if (scrollArea == LEFT_IMG_WIDGET)
-    {
-        if (!openedFile.at(1).isEmpty())
-        {
-            if (QSize(width, height) != originSize.at(1))
-            {
-                QMessageBox::warning(this, tr("warning"), tr("image0 size != image1 size"), QMessageBox::StandardButton::Ok);
-                heif_image_handle_release(handle);
-                heif_context_free(ctx);
-                return;
-            }
-        }
-    }
-    else if(scrollArea == RIGHT_IMG_WIDGET)
-    {
-        if (openedFile.at(0).length() > 0)
-        {
-            if (QSize(width, height) != originSize.at(0))
-            {
-                QMessageBox::warning(this, tr("warning"), tr("image0 size != image1 size"), QMessageBox::StandardButton::Ok);
-                heif_image_handle_release(handle);
-                heif_context_free(ctx);
-                return;
-            }
-        }
-    }
-
     const int l_bit_depth = heif_image_handle_get_luma_bits_per_pixel(handle);
     const int c_bit_depth = heif_image_handle_get_chroma_bits_per_pixel(handle);
     heif_colorspace csp = heif_colorspace::heif_colorspace_undefined;
     heif_chroma cch = heif_chroma::heif_chroma_undefined;
     heif_image_handle_get_preferred_decoding_colorspace(handle, &csp, &cch);
-    if (l_bit_depth > BIT8 || c_bit_depth > BIT8 || csp != heif_colorspace::heif_colorspace_YCbCr || \
+
+    heif_image_handle_release(handle);
+    heif_context_free(ctx);
+
+    if (l_bit_depth > BIT8 || c_bit_depth > BIT8 || csp != heif_colorspace::heif_colorspace_YCbCr ||
         (cch != heif_chroma::heif_chroma_420 && cch != heif_chroma::heif_chroma_422 && cch != heif_chroma::heif_chroma_444))
     {
         const QString txt_info = QString("Failed to decode HEIC image: ") + fileName + QString("\nError: ") + QString("not 8bit yuv image");
         QMessageBox::information(this, tr("error"), txt_info, QMessageBox::StandardButton::Ok);
-        heif_image_handle_release(handle);
-        heif_context_free(ctx);
-        return;
+        return false;
     }
 
-    if (scrollArea == LEFT_IMG_WIDGET)
-    {
-        if(!reload)
-        {
-            onCloseLeftFileAction();
-        }
-        heif_image_handle_release(handle);
-        heif_context_free(ctx);
-        openedFile.at(0) = fileName;
-        originSize.at(0) = QSize(width, height);
-        setImage(openedFile.at(0), LEFT_IMG_WIDGET);
-        if(!reload)
-        { 
-            loadFilePostProcessLayoutAndScrollValue(LEFT_IMG_WIDGET);
-            addFileToHistory(fileName);
-        }
-    }
-    else if (scrollArea == RIGHT_IMG_WIDGET)
-    {
-        if(!reload)
-        {
-            onCloseRightFileAction();
-        }
-        heif_image_handle_release(handle);
-        heif_context_free(ctx);
-        openedFile.at(1) = fileName;
-        originSize.at(1) = QSize(width, height);
-        setImage(openedFile.at(1), RIGHT_IMG_WIDGET);
-        if(!reload) { 
-            loadFilePostProcessLayoutAndScrollValue(RIGHT_IMG_WIDGET);
-            addFileToHistory(fileName);
-        }
-    }
+    return commitLoadedImage(scrollArea, fileName, QSize(width, height), reload,
+                             [](ImageWidget *widget) { widget->setPixmap(); });
 }
 
-void IIViewer::loadDngFile(const QString &fileName, int scrollArea, bool reload) // NOLINT(readability-function-cognitive-complexity)
+bool IIViewer::loadDngFile(const QString &fileName, int scrollArea, bool reload) // NOLINT(readability-function-cognitive-complexity)
 {
     const dng::DngImage dngImg = dng::DngParser::parse(fileName.toStdString());
     const int bitDepth = dngImg.bits_per_sample;
@@ -714,7 +440,7 @@ void IIViewer::loadDngFile(const QString &fileName, int scrollArea, bool reload)
         if (dngImg.cfa_layout != 1 || dngImg.cfa_repeat_cols != 2 || dngImg.cfa_repeat_rows !=2)  // not rectangel layout bayer
         {
             QMessageBox::warning(this, tr("warning"), tr("not a 2x2 bayer raw!"), QMessageBox::StandardButton::Ok);
-            return;
+            return false;
         }
         if(dngImg.cfa_pattern[0] == 0 && dngImg.cfa_pattern[1] == 1 && dngImg.cfa_pattern[2] == 1 && dngImg.cfa_pattern[3] == 2)
         {
@@ -735,107 +461,24 @@ void IIViewer::loadDngFile(const QString &fileName, int scrollArea, bool reload)
         else
         {
             QMessageBox::warning(this, tr("warning"), tr("bayer not one of RGGB/GRBG/GBRG/BGGR !"), QMessageBox::StandardButton::Ok);
-            return;
+            return false;
         }
-        if (scrollArea == LEFT_IMG_WIDGET)
-        {
-            if (!openedFile.at(1).isEmpty())
-            {
-                if (QSize(width, height) != originSize.at(1))
-                {
-                    QMessageBox::warning(this, tr("warning"), tr("image0 size != image1 size"), QMessageBox::StandardButton::Ok);
-                    return;
-                }
-            }
-            if (!reload)
-            {
-                onCloseLeftFileAction();
-            }
-            openedFile.at(0) = fileName;
-            originSize.at(0) = QSize(width, height);
-            setDngRawImage(openedFile.at(0), bay, order, bitDepth, raw_compact, width, height, LEFT_IMG_WIDGET, dngImg.raw_pixels.data());
-            if (!reload)
-            {
-                loadFilePostProcessLayoutAndScrollValue(LEFT_IMG_WIDGET);
-                addFileToHistory(fileName);
-            }
-        }
-        else if (scrollArea == RIGHT_IMG_WIDGET)
-        {
-            if (!openedFile.at(0).isEmpty())
-            {
-                if (QSize(width, height) != originSize.at(0))
-                {
-                    QMessageBox::warning(this, tr("warning"), tr("image0 size != image1 size"), QMessageBox::StandardButton::Ok);
-                    return;
-                }
-            }
-            if (!reload)
-            {
-                onCloseRightFileAction();
-            }
-            openedFile.at(1) = fileName;
-            originSize.at(1) = QSize(width, height);
-            setDngRawImage(openedFile.at(1), bay, order, bitDepth, raw_compact, width, height, RIGHT_IMG_WIDGET, dngImg.raw_pixels.data());
-            if (!reload)
-            {
-                loadFilePostProcessLayoutAndScrollValue(RIGHT_IMG_WIDGET);
-                addFileToHistory(fileName);
-            }
-        }
+        return commitLoadedImage(scrollArea, fileName, QSize(width, height), reload,
+                                 [bay, order, bitDepth, raw_compact, width, height, &dngImg](ImageWidget *widget) {
+                                     widget->setDngRawPixmap(bay, order, bitDepth, raw_compact, width, height, dngImg.raw_pixels.data());
+                                 });
     }
-    else if(dngImg.photometric_interpretation == 34892) // LinearRaw
+    if(dngImg.photometric_interpretation == 34892) // LinearRaw
     {
         if(dngImg.samples_per_pixel != 3)
         {
             QMessageBox::warning(this, tr("warning"), tr("samples_per_pixel != 3"), QMessageBox::StandardButton::Ok);
-            return;
+            return false;
         }
-        if (scrollArea == LEFT_IMG_WIDGET)
-        {
-            if (!openedFile.at(1).isEmpty())
-            {
-                if (QSize(width, height) != originSize.at(1))
-                {
-                    QMessageBox::warning(this, tr("warning"), tr("image0 size != image1 size"), QMessageBox::StandardButton::Ok);
-                    return;
-                }
-            }
-            if (!reload)
-            {
-                onCloseLeftFileAction();
-            }
-            openedFile.at(0) = fileName;
-            originSize.at(0) = QSize(width, height);
-            setDngPnmImage(openedFile.at(0), bitDepth, width, height, LEFT_IMG_WIDGET, dngImg.raw_pixels.data());
-            if (!reload)
-            {
-                loadFilePostProcessLayoutAndScrollValue(LEFT_IMG_WIDGET);
-                addFileToHistory(fileName);
-            }
-        }
-        else if (scrollArea == RIGHT_IMG_WIDGET)
-        {
-            if (openedFile.at(0).length() > 0)
-            {
-                if (QSize(width, height) != originSize.at(0))
-                {
-                    QMessageBox::warning(this, tr("warning"), tr("image0 size != image1 size"), QMessageBox::StandardButton::Ok);
-                    return;
-                }
-            }
-            if (!reload)
-            {
-                onCloseRightFileAction();
-            }
-            openedFile.at(1) = fileName;
-            originSize.at(1) = QSize(width, height);
-            setDngPnmImage(openedFile.at(1), bitDepth, width, height, RIGHT_IMG_WIDGET, dngImg.raw_pixels.data());
-            if (!reload)
-            {
-                loadFilePostProcessLayoutAndScrollValue(RIGHT_IMG_WIDGET);
-                addFileToHistory(fileName);
-            }
-        }
+        return commitLoadedImage(scrollArea, fileName, QSize(width, height), reload,
+                                 [bitDepth, width, height, &dngImg](ImageWidget *widget) {
+                                     widget->setDngPnmPixmap(bitDepth, width, height, dngImg.raw_pixels.data());
+                                 });
     }
+    return false;
 }

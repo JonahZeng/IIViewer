@@ -128,7 +128,7 @@ void IIViewer::showImageInfo()
         {
             dlg.setImgInfo(img1Name, img1Size, ui.imageLabel.at(1)->rawBayerType, YUV_UNKNOW, ui.imageLabel.at(1)->rawDataBit, false);
         }
-        else if(ui.imageLabel.at(0)->openedImgType == OpenedImageType::PNM_IMG)
+        else if(ui.imageLabel.at(1)->openedImgType == OpenedImageType::PNM_IMG)
         {
             dlg.setImgInfo(img1Name, img1Size, BAYER_UNKNOW, YUV_UNKNOW, ui.imageLabel.at(1)->pnmDataBit, false);
         }
