@@ -1,582 +1,308 @@
 #include "ColorSpaceCvt.h"
+#include <cstddef>
 #include <cstdint>
+#include <type_traits>
 
+namespace
+{
 constexpr int BIT8 = 8;
 constexpr int BIT16 = 16;
 
-void convertYUV2RGB888(const unsigned char *yuvBuf, unsigned char *rgb888Buf, int bitDepth, int width, int height, YuvType yuv_tp, int wholepixperline) // NOLINT(readability-function-cognitive-complexity)
+template <typename T>
+inline unsigned char sampleTo8Bit(T val, int shift)
 {
-    if (yuv_tp == YuvType::YUV444_INTERLEAVE)
+    if constexpr (std::is_same_v<T, uint8_t>)
     {
-        if (bitDepth > BIT8 && bitDepth <= BIT16)
-        {
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0] = static_cast<unsigned char>((((uint16_t *)yuvBuf)[(i * width * 3) + (j * 3) + 0]) >> (bitDepth - BIT8));
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = static_cast<unsigned char>((((uint16_t *)yuvBuf)[(i * width * 3) + (j * 3) + 1]) >> (bitDepth - BIT8));
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = static_cast<unsigned char>((((uint16_t *)yuvBuf)[(i * width * 3) + (j * 3) + 2]) >> (bitDepth - BIT8));
-                }
-            }
-        }
-        else if (bitDepth <= BIT8)
-        {
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0] = yuvBuf[(i * width * 3) + (j * 3) + 0];
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = yuvBuf[(i * width * 3) + (j * 3) + 1];
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = yuvBuf[(i * width * 3) + (j * 3) + 2];
-                }
-            }
-        }
+        (void)shift;
+        return val;
     }
-    else if (yuv_tp == YuvType::YUV444_PLANAR)
+    else
     {
-        if (bitDepth > BIT8 && bitDepth <= BIT16)
-        {
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(i * width) + j] >> (bitDepth - BIT8));
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(width * height) + (i * width) + j] >> (bitDepth - BIT8));
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(width * height * 2) + (i * width) + j] >> (bitDepth - BIT8));
-                }
-            }
-        }
-        else if (bitDepth <= BIT8)
-        {
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0] = yuvBuf[(i * width) + j];
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = yuvBuf[(width * height) + (i * width) + j];
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = yuvBuf[(width * height * 2) + (i * width) + j];
-                }
-            }
-        }
+        return static_cast<unsigned char>(val >> shift);
     }
-    else if (yuv_tp == YuvType::YUV422_UYVY)
-    {
-        if (bitDepth > BIT8 && bitDepth <= BIT16)
-        {
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(i * width * 2) + (j * 2) + 1] >> (bitDepth - BIT8));
-                    if (j % 2 == 0)
-                    {
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(i * width * 2) + (j * 2)] >> (bitDepth - BIT8));     // u
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(i * width * 2) + (j * 2) + 2] >> (bitDepth - BIT8)); // v
-                    }
-                    else
-                    {
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(i * width * 2) + (j * 2) - 2] >> (bitDepth - BIT8)); // u
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(i * width * 2) + (j * 2)] >> (bitDepth - BIT8));     // v
-                    }
-                }
-            }
-        }
-        else if (bitDepth <= BIT8)
-        {
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0] = yuvBuf[(i * width * 2) + (j * 2) + 1];
-                    if (j % 2 == 0)
-                    {
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = yuvBuf[(i * width * 2) + (j * 2)];     // u
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = yuvBuf[(i * width * 2) + (j * 2) + 2]; // v
-                    }
-                    else
-                    {
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = yuvBuf[(i * width * 2) + (j * 2) - 2]; // u
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = yuvBuf[(i * width * 2) + (j * 2)];     // v
-                    }
-                }
-            }
-        }
-    }
-    else if (yuv_tp == YuvType::YUV422_YUYV)
-    {
-        if (bitDepth > BIT8 && bitDepth <= BIT16)
-        {
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(i * width * 2) + (j * 2)] >> (bitDepth - BIT8));
-                    if (j % 2 == 0)
-                    {
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(i * width * 2) + (j * 2) + 1] >> (bitDepth - BIT8)); // u
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(i * width * 2) + (j * 2) + 3] >> (bitDepth - BIT8)); // v
-                    }
-                    else
-                    {
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(i * width * 2) + (j * 2) - 1] >> (bitDepth - BIT8)); // u
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(i * width * 2) + (j * 2) + 1] >> (bitDepth - BIT8)); // v
-                    }
-                }
-            }
-        }
-        else if (bitDepth <= BIT8)
-        {
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0] = yuvBuf[(i * width * 2) + (j * 2)];
-                    if (j % 2 == 0)
-                    {
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = yuvBuf[(i * width * 2) + (j * 2) + 1]; // u
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = yuvBuf[(i * width * 2) + (j * 2) + 3]; // v
-                    }
-                    else
-                    {
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = yuvBuf[(i * width * 2) + (j * 2) - 1]; // u
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = yuvBuf[(i * width * 2) + (j * 2) + 1]; // v
-                    }
-                }
-            }
-        }
-    }
-    else if (yuv_tp == YuvType::YUV422_YUYV_AS1)
-    {
-        if (bitDepth > BIT8 && bitDepth <= BIT16)
-        {
-            uint32_t y_mask = bitDepth == BIT16 ? UINT32_MAX : (1U << (2 * bitDepth)) - 1U;
-            const uint32_t uv_mask = (1U << bitDepth) - 1U;
-            y_mask = y_mask - uv_mask;
+}
 
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0] = static_cast<unsigned char>((((uint32_t *)yuvBuf)[(i * width) + j] & y_mask) >> (bitDepth + bitDepth - BIT8));
-                    if (j % 2 == 0)
-                    {
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = static_cast<unsigned char>((((uint32_t *)yuvBuf)[(i * width) + j] & uv_mask) >> (bitDepth - BIT8)); // u
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = static_cast<unsigned char>((((uint32_t *)yuvBuf)[(i * width) + j + 1] & uv_mask) >> (bitDepth - BIT8)); // v
-                    }
-                    else
-                    {
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = static_cast<unsigned char>((((uint32_t *)yuvBuf)[(i * width) + j - 1] & uv_mask) >> (bitDepth - BIT8)); // u
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = static_cast<unsigned char>((((uint32_t *)yuvBuf)[(i * width) + j] & uv_mask) >> (bitDepth - BIT8)); // v
-                    }
-                }
-            }
-        }
-        else if (bitDepth <= BIT8)
-        {
-            uint16_t y_mask = bitDepth == BIT8 ? UINT16_MAX : (1U << (2 * bitDepth)) - 1U;
-            const uint16_t uv_mask = (1U << bitDepth) - 1U;
-            y_mask = y_mask - uv_mask;
-
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    const uint16_t x_r = static_cast<unsigned char>((((uint16_t *)yuvBuf)[(i * width) + j] & y_mask) >> bitDepth);
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0] = static_cast<unsigned char>(x_r << (BIT8 - bitDepth));
-                    if (j % 2 == 0)
-                    {
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = static_cast<unsigned char>((((uint16_t *)yuvBuf)[(i * width) + j] & uv_mask) << (BIT8 - bitDepth)); // u
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = static_cast<unsigned char>((((uint16_t *)yuvBuf)[(i * width) + j + 1] & uv_mask) << (BIT8 - bitDepth)); // v
-                    }
-                    else
-                    {
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = static_cast<unsigned char>((((uint16_t *)yuvBuf)[(i * width) + j - 1] & uv_mask) << (BIT8 - bitDepth)); // u
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = static_cast<unsigned char>((((uint16_t *)yuvBuf)[(i * width) + j] & uv_mask) << (BIT8 - bitDepth)); // v
-                    }
-                }
-            }
-        }
-    }
-    else if (yuv_tp == YuvType::YUV422_UYVY_AS1)
+inline unsigned char scaleAs1To8Bit(uint32_t val, int bitDepth)
+{
+    if (bitDepth > BIT8)
     {
-        if (bitDepth > BIT8 && bitDepth <= BIT16)
-        {
-            uint32_t uv_mask = bitDepth == BIT16 ? UINT32_MAX : (1U << (2 * bitDepth)) - 1U;
-            const uint32_t y_mask = (1U << bitDepth) - 1U;
-            uv_mask = uv_mask - y_mask;
-
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0] = static_cast<unsigned char>((((uint32_t *)yuvBuf)[(i * width) + j] & y_mask) >> (bitDepth - BIT8));
-                    if (j % 2 == 0)
-                    {
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = static_cast<unsigned char>((((uint32_t *)yuvBuf)[(i * width) + j] & uv_mask) >> (bitDepth + bitDepth - BIT8));     // u
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = static_cast<unsigned char>((((uint32_t *)yuvBuf)[(i * width) + j + 1] & uv_mask) >> (bitDepth + bitDepth - BIT8)); // v
-                    }
-                    else
-                    {
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = static_cast<unsigned char>((((uint32_t *)yuvBuf)[(i * width) + j - 1] & uv_mask) >> (bitDepth + bitDepth - BIT8)); // u
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = static_cast<unsigned char>((((uint32_t *)yuvBuf)[(i * width) + j] & uv_mask) >> (bitDepth + bitDepth - BIT8));     // v
-                    }
-                }
-            }
-        }
-        else if (bitDepth <= BIT8)
-        {
-            uint16_t uv_mask = bitDepth == BIT8 ? UINT16_MAX : (1U << (2 * bitDepth)) - 1U;
-            const uint16_t y_mask = (1U << bitDepth) - 1U;
-            uv_mask = uv_mask - y_mask;
-
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0] = static_cast<unsigned char>((((uint16_t *)yuvBuf)[(i * width) + j] & y_mask) << (BIT8 - bitDepth));
-                    if (j % 2 == 0)
-                    {
-                        uint16_t g_x = (((uint16_t *)yuvBuf)[(i * width) + j] & uv_mask) >> bitDepth;
-                        g_x = g_x << (BIT8 - bitDepth);
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = static_cast<unsigned char>(g_x);         // u
-
-                        uint16_t b_x = (((uint16_t *)yuvBuf)[(i * width) + j + 1] & uv_mask) >> bitDepth;
-                        b_x = b_x << (BIT8 - bitDepth);
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = static_cast<unsigned char>(b_x);     // v
-                    }
-                    else
-                    {
-                        uint16_t g_x = (((uint16_t *)yuvBuf)[(i * width) + j - 1] & uv_mask) >> bitDepth;
-                        g_x = g_x << (BIT8 - bitDepth);
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = static_cast<unsigned char>(g_x);     // u
-
-                        uint16_t b_x = (((uint16_t *)yuvBuf)[(i * width) + j] & uv_mask) >> bitDepth;
-                        b_x = b_x << (BIT8 - bitDepth);
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = static_cast<unsigned char>(b_x);         // v
-                    }
-                }
-            }
-        }
+        return static_cast<unsigned char>(val >> (bitDepth - BIT8));
     }
-    else if (yuv_tp == YuvType::YUV420_NV12)
-    { // yyyyy...uvuv
-        if (bitDepth > BIT8 && bitDepth <= BIT16)
-        {
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(i * width) + j] >> (bitDepth - BIT8));
-                    if (j % 2 == 0)
-                    {
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(width * height) + ((i / 2) * width) + j] >> (bitDepth - BIT8));     // u
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(width * height) + ((i / 2) * width) + j + 1] >> (bitDepth - BIT8)); // v
-                    }
-                    else
-                    {
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(width * height) + ((i / 2) * width) + j - 1] >> (bitDepth - BIT8)); // u
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(width * height) + ((i / 2) * width) + j] >> (bitDepth - BIT8));     // v
-                    }
-                }
-            }
-        }
-        else if (bitDepth <= BIT8)
-        {
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0] = yuvBuf[(i * width) + j];
-                    if (j % 2 == 0)
-                    {
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = yuvBuf[(width * height) + ((i / 2) * width) + j];     // u
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = yuvBuf[(width * height) + ((i / 2) * width) + j + 1]; // v
-                    }
-                    else
-                    {
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = yuvBuf[(width * height) + ((i / 2) * width) + j - 1]; // u
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = yuvBuf[(width * height) + ((i / 2) * width) + j];     // v
-                    }
-                }
-            }
-        }
-    }
-    else if (yuv_tp == YuvType::YUV420_NV21)
-    { // yyyyy...vuvu
-        if (bitDepth > BIT8 && bitDepth <= BIT16)
-        {
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(i * width) + j] >> (bitDepth - BIT8));
-                    if (j % 2 == 0)
-                    {
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(width * height) + ((i / 2) * width) + j + 1] >> (bitDepth - BIT8)); // u
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(width * height) + ((i / 2) * width) + j] >> (bitDepth - BIT8));     // v
-                    }
-                    else
-                    {
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(width * height) + ((i / 2) * width) + j] >> (bitDepth - BIT8));     // u
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(width * height) + ((i / 2) * width) + j - 1] >> (bitDepth - BIT8)); // v
-                    }
-                }
-            }
-        }
-        else if (bitDepth <= BIT8)
-        {
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0] = yuvBuf[(i * width) + j];
-                    if (j % 2 == 0)
-                    {
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = yuvBuf[(width * height) + ((i / 2) * width) + j + 1]; // u
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = yuvBuf[(width * height) + ((i / 2) * width) + j];     // v
-                    }
-                    else
-                    {
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = yuvBuf[(width * height) + ((i / 2) * width) + j];     // u
-                        rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = yuvBuf[(width * height) + ((i / 2) * width) + j - 1]; // v
-                    }
-                }
-            }
-        }
-    }
-    else if (yuv_tp == YuvType::YUV420P_YU12)
+    return static_cast<unsigned char>(val << (BIT8 - bitDepth));
+}
+
+void convertPackedYuvToRgbInPlace(unsigned char *rgb888Buf, int width, int height, int pixelStride)
+{
+    for (int i = 0; i < height; i++)
     {
-        if (bitDepth > BIT8 && bitDepth <= BIT16)
+        unsigned char *row = rgb888Buf + static_cast<size_t>(i) * pixelStride * 3;
+        for (int j = 0; j < width; j++)
         {
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(i * width) + j] >> (bitDepth - BIT8));
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(width * height) + ((i / 2) * width / 2) + (j / 2)] >> (bitDepth - BIT8));                      // u
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(width * height) +(width * height / 4) + ((i / 2) * width / 2) + (j / 2)] >> (bitDepth - BIT8)); // v
-                }
-            }
-        }
-        else if (bitDepth <= BIT8)
-        {
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0] = yuvBuf[(i * width) + j];
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = yuvBuf[(width * height) + ((i / 2) * width / 2) + (j / 2)];                      // u
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = yuvBuf[(width * height) + (width * height / 4) + ((i / 2) * width / 2) + (j / 2)]; // v
-                }
-            }
-        }
-    }
-    else if (yuv_tp == YuvType::YUV420P_YV12)
-    {
-        if (bitDepth > BIT8 && bitDepth <= BIT16)
-        {
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(i * width) + j] >> (bitDepth - BIT8));
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(width * height) + ((i / 2) * width / 2) + (j / 2)] >> (bitDepth - BIT8));                      // v
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(width * height) + (width * height / 4) + ((i / 2) * width / 2) + (j / 2)] >> (bitDepth - BIT8)); // u
-                }
-            }
-        }
-        else if (bitDepth <= BIT8)
-        {
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0] = yuvBuf[(i * width) + j];
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = yuvBuf[(width * height) + ((i / 2) * width / 2) + (j / 2)];                      // v
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = yuvBuf[(width * height) + (width * height / 4) + ((i / 2) * width / 2) + (j / 2)]; // u
-                }
-            }
-        }
-    }
-    else if (yuv_tp == YuvType::YUV400)
-    {
-        if (bitDepth > BIT8 && bitDepth <= BIT16)
-        {
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0] = static_cast<unsigned char>(((uint16_t *)yuvBuf)[(i * width) + j] >> (bitDepth - BIT8));
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0];
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0];
-                }
-            }
-        }
-        else if (bitDepth <= BIT8)
-        {
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0] = yuvBuf[(i * width) + j];
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0];
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0];
-                }
-            }
-        }
-    }
+            unsigned char *pix = row + static_cast<size_t>(j) * 3;
+            const short y_val = pix[0];
+            const short cb_v = static_cast<short>(static_cast<int>(pix[1]) - 128);
+            const short cr_v = static_cast<short>(static_cast<int>(pix[2]) - 128);
+            const short r_val = static_cast<short>(static_cast<float>(y_val) + (1.403F * static_cast<float>(cr_v)));
+            const short g_val = static_cast<short>(static_cast<float>(y_val) - (0.714F * static_cast<float>(cr_v)) - (0.344F * static_cast<float>(cb_v)));
+            const short b_val = static_cast<short>(static_cast<float>(y_val) + (1.773F * static_cast<float>(cb_v)));
 
-    if (yuv_tp != YuvType::YUV400)
-    {
-        for (int i = 0; i < height; i++)
-        {
-            for (int j = 0; j < width; j++)
-            {
-                const short y_val = rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0];
-                const short cb_v = static_cast<short>((int)rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] - 128);
-                const short cr_v = static_cast<short>((int)rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] - 128);
-                const short r_val = static_cast<short>((float)y_val + (1.403F * (float)cr_v)); // NOLINT(readability-function-cognitive-complexity)
-                const short g_val = static_cast<short>((float)y_val - (0.714F * (float)cr_v) - (0.344F * (float)cb_v)); // NOLINT(readability-function-cognitive-complexity)
-                const short b_val = static_cast<short>((float)y_val + (1.773F * (float)cb_v)); // NOLINT(readability-function-cognitive-complexity)
-
-                rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0] = static_cast<unsigned char>(CLIP3(r_val, 0, 255));
-                rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = static_cast<unsigned char>(CLIP3(g_val, 0, 255));
-                rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = static_cast<unsigned char>(CLIP3(b_val, 0, 255));
-            }
+            pix[0] = static_cast<unsigned char>(CLIP3(r_val, 0, 255));
+            pix[1] = static_cast<unsigned char>(CLIP3(g_val, 0, 255));
+            pix[2] = static_cast<unsigned char>(CLIP3(b_val, 0, 255));
         }
     }
 }
 
-void convertYUV2RGB888(const unsigned char *yBuf, const unsigned char *uBuf, const unsigned char *vBuf, unsigned char *rgb888Buf, // NOLINT(readability-function-cognitive-complexity)
-    int bitDepth, int y_stride, int u_stride, int v_stride, int width, int height, YuvRatioType yuv_tp, int rgb_line_stride)
+template <typename T>
+void unpackYuv444Interleave(const T *yuvBuf, unsigned char *rgb888Buf, int shift, int width, int height, int pixelStride)
 {
-    if (yuv_tp == YuvRatioType::UV444)
+    for (int i = 0; i < height; i++)
     {
-        if (bitDepth > BIT8 && bitDepth <= BIT16)
+        const T *srcRow = yuvBuf + static_cast<size_t>(i) * width * 3;
+        unsigned char *dstRow = rgb888Buf + static_cast<size_t>(i) * pixelStride * 3;
+        for (int j = 0; j < width; j++)
         {
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 0] = static_cast<unsigned char>((((uint16_t *)yBuf)[(i * y_stride) + j]) >> (bitDepth - BIT8));
-                    rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 1] = static_cast<unsigned char>((((uint16_t *)uBuf)[(i * u_stride) + j]) >> (bitDepth - BIT8));
-                    rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 2] = static_cast<unsigned char>((((uint16_t *)vBuf)[(i * v_stride) + j]) >> (bitDepth - BIT8));
-                }
-            }
-        }
-        else if (bitDepth <= BIT8)
-        {
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 0] = yBuf[(i * y_stride) + j];
-                    rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 1] = uBuf[(i * u_stride) + j];
-                    rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 2] = vBuf[(i * v_stride) + j];
-                }
-            }
+            const size_t idx = static_cast<size_t>(j) * 3;
+            dstRow[idx + 0] = sampleTo8Bit(srcRow[idx + 0], shift);
+            dstRow[idx + 1] = sampleTo8Bit(srcRow[idx + 1], shift);
+            dstRow[idx + 2] = sampleTo8Bit(srcRow[idx + 2], shift);
         }
     }
-    else if (yuv_tp == YuvRatioType::UV422)
+}
+
+template <typename T, bool IsUyvy>
+void unpackYuv422Packed(const T *yuvBuf, unsigned char *rgb888Buf, int shift, int width, int height, int pixelStride)
+{
+    constexpr size_t yOff = IsUyvy ? 1 : 0;
+    constexpr size_t uOff = IsUyvy ? 0 : 1;
+    constexpr size_t vOff = IsUyvy ? 2 : 3;
+    for (int i = 0; i < height; i++)
     {
-        if (bitDepth > BIT8 && bitDepth <= BIT16)
+        const T *srcRow = yuvBuf + static_cast<size_t>(i) * width * 2;
+        unsigned char *dstRow = rgb888Buf + static_cast<size_t>(i) * pixelStride * 3;
+        for (int j = 0; j < width; j++)
         {
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 0] = static_cast<unsigned char>(((uint16_t *)yBuf)[(i * y_stride) + j] >> (bitDepth - BIT8));
-                    rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 1] = static_cast<unsigned char>(((uint16_t *)uBuf)[(i * u_stride) + (j / 2)] >> (bitDepth - BIT8));
-                    rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 2] = static_cast<unsigned char>(((uint16_t *)vBuf)[(i * v_stride) + (j / 2)] >> (bitDepth - BIT8));
-                }
-            }
-        }
-        else if (bitDepth <= BIT8)
-        {
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 0] = yBuf[(i * y_stride) + j];
-                    rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 1] = uBuf[(i * u_stride) + (j / 2)];
-                    rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 2] = vBuf[(i * v_stride) + (j / 2)];
-                }
-            }
+            const size_t pairBase = static_cast<size_t>(j & ~1) * 2;
+            unsigned char *dst = dstRow + static_cast<size_t>(j) * 3;
+            dst[0] = sampleTo8Bit(srcRow[static_cast<size_t>(j) * 2 + yOff], shift);
+            dst[1] = sampleTo8Bit(srcRow[pairBase + uOff], shift);
+            dst[2] = sampleTo8Bit(srcRow[pairBase + vOff], shift);
         }
     }
-    else if (yuv_tp == YuvRatioType::UV420)
+}
+
+template <typename WordT, bool YInHighBits>
+void unpackYuv422As1(const WordT *yuvBuf, unsigned char *rgb888Buf, int bitDepth, int width, int height, int pixelStride)
+{
+    const uint32_t lowMask = (1U << bitDepth) - 1U;
+    for (int i = 0; i < height; i++)
     {
-        if (bitDepth > BIT8 && bitDepth <= BIT16)
+        const WordT *srcRow = yuvBuf + static_cast<size_t>(i) * width;
+        unsigned char *dstRow = rgb888Buf + static_cast<size_t>(i) * pixelStride * 3;
+        for (int j = 0; j < width; j++)
         {
-            for (int i = 0; i < height; i++)
+            const int pairIdx = j & ~1;
+            const uint32_t curWord = srcRow[j];
+            const uint32_t evenWord = srcRow[pairIdx];
+            const uint32_t oddWord = srcRow[pairIdx + 1];
+
+            uint32_t yVal = 0;
+            uint32_t uVal = 0;
+            uint32_t vVal = 0;
+            if constexpr (YInHighBits) // YUYV_AS1: high bits = Y, low bits = U/V
             {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 0] = static_cast<unsigned char>(((uint16_t *)yBuf)[(i * y_stride) + j] >> (bitDepth - BIT8));
-                    rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 1] = static_cast<unsigned char>(((uint16_t *)uBuf)[((i / 2) * u_stride) + (j / 2)] >> (bitDepth - BIT8));
-                    rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 2] = static_cast<unsigned char>(((uint16_t *)vBuf)[((i / 2) * v_stride) + (j / 2)] >> (bitDepth - BIT8));
-                }
+                yVal = (curWord >> bitDepth) & lowMask;
+                uVal = evenWord & lowMask;
+                vVal = oddWord & lowMask;
             }
-        }
-        else if (bitDepth <= BIT8)
-        {
-            for (int i = 0; i < height; i++)
+            else // UYVY_AS1: low bits = Y, high bits = U/V
             {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 0] = yBuf[(i * y_stride) + j];
-                    rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 1] = uBuf[((i / 2) * u_stride) + (j / 2)];
-                    rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 2] = vBuf[((i / 2) * v_stride) + (j / 2)];
-                }
+                yVal = curWord & lowMask;
+                uVal = (evenWord >> bitDepth) & lowMask;
+                vVal = (oddWord >> bitDepth) & lowMask;
             }
+
+            unsigned char *dst = dstRow + static_cast<size_t>(j) * 3;
+            dst[0] = scaleAs1To8Bit(yVal, bitDepth);
+            dst[1] = scaleAs1To8Bit(uVal, bitDepth);
+            dst[2] = scaleAs1To8Bit(vVal, bitDepth);
         }
     }
-    else if (yuv_tp == YuvRatioType::UV400)
+}
+
+template <typename T, bool SwapUV>
+void unpackYuv420SemiPlanar(const T *yuvBuf, unsigned char *rgb888Buf, int shift, int width, int height, int pixelStride)
+{
+    const T *uvPlane = yuvBuf + static_cast<size_t>(width) * height;
+    constexpr size_t uOff = SwapUV ? 1 : 0;
+    constexpr size_t vOff = SwapUV ? 0 : 1;
+    for (int i = 0; i < height; i++)
     {
-        if (bitDepth > BIT8 && bitDepth <= BIT16)
+        const T *yRow = yuvBuf + static_cast<size_t>(i) * width;
+        const T *uvRow = uvPlane + static_cast<size_t>(i / 2) * width;
+        unsigned char *dstRow = rgb888Buf + static_cast<size_t>(i) * pixelStride * 3;
+        for (int j = 0; j < width; j++)
         {
-            for (int i = 0; i < height; i++)
+            const size_t pairBase = static_cast<size_t>(j & ~1);
+            unsigned char *dst = dstRow + static_cast<size_t>(j) * 3;
+            dst[0] = sampleTo8Bit(yRow[j], shift);
+            dst[1] = sampleTo8Bit(uvRow[pairBase + uOff], shift);
+            dst[2] = sampleTo8Bit(uvRow[pairBase + vOff], shift);
+        }
+    }
+}
+
+template <typename T>
+void unpackPlanarYuv(const T *yBuf, const T *uBuf, const T *vBuf, unsigned char *rgb888Buf,
+                     int shift, int y_stride, int u_stride, int v_stride,
+                     int width, int height, YuvRatioType yuv_tp, int rgb_line_stride)
+{
+    if (yuv_tp == YuvRatioType::UV400)
+    {
+        for (int i = 0; i < height; i++)
+        {
+            const T *yRow = yBuf + static_cast<size_t>(i) * y_stride;
+            unsigned char *dstRow = rgb888Buf + static_cast<size_t>(i) * rgb_line_stride * 3;
+            for (int j = 0; j < width; j++)
             {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 0] = static_cast<unsigned char>(((uint16_t *)yBuf)[(i * y_stride) + j] >> (bitDepth - BIT8));
-                    rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 2] = rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 0];
-                    rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 1] = rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 0];
-                }
+                const unsigned char yVal = sampleTo8Bit(yRow[j], shift);
+                unsigned char *dst = dstRow + static_cast<size_t>(j) * 3;
+                dst[0] = yVal;
+                dst[1] = yVal;
+                dst[2] = yVal;
             }
         }
-        else if (bitDepth <= BIT8)
+        return;
+    }
+
+    const int xShift = (yuv_tp == YuvRatioType::UV444) ? 0 : 1;
+    const int yShift = (yuv_tp == YuvRatioType::UV420) ? 1 : 0;
+    for (int i = 0; i < height; i++)
+    {
+        const T *yRow = yBuf + static_cast<size_t>(i) * y_stride;
+        const T *uRow = uBuf + static_cast<size_t>(i >> yShift) * u_stride;
+        const T *vRow = vBuf + static_cast<size_t>(i >> yShift) * v_stride;
+        unsigned char *dstRow = rgb888Buf + static_cast<size_t>(i) * rgb_line_stride * 3;
+        for (int j = 0; j < width; j++)
         {
-            for (int i = 0; i < height; i++)
-            {
-                for (int j = 0; j < width; j++)
-                {
-                    rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 0] = yBuf[(i * y_stride) + j];
-                    rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 2] = rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 0];
-                    rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 1] = rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 0];
-                }
-            }
+            const int cj = j >> xShift;
+            unsigned char *dst = dstRow + static_cast<size_t>(j) * 3;
+            dst[0] = sampleTo8Bit(yRow[j], shift);
+            dst[1] = sampleTo8Bit(uRow[cj], shift);
+            dst[2] = sampleTo8Bit(vRow[cj], shift);
         }
+    }
+}
+} // namespace
+
+void convertYUV2RGB888(const unsigned char *yuvBuf, unsigned char *rgb888Buf, int bitDepth, int width, int height, YuvType yuv_tp, int wholepixperline)
+{
+    const bool is16Bit = (bitDepth > BIT8 && bitDepth <= BIT16);
+    if (!is16Bit && bitDepth > BIT8)
+    {
+        return;
+    }
+
+    const size_t sampleBytes = is16Bit ? sizeof(uint16_t) : sizeof(uint8_t);
+    const size_t planeBytes = static_cast<size_t>(width) * height * sampleBytes;
+
+    // 平面格式直接委托给三平面重载，避免重复实现
+    if (yuv_tp == YuvType::YUV444_PLANAR)
+    {
+        convertYUV2RGB888(yuvBuf, yuvBuf + planeBytes, yuvBuf + planeBytes * 2, rgb888Buf,
+                          bitDepth, width, width, width, width, height, YuvRatioType::UV444, wholepixperline);
+        return;
+    }
+    if (yuv_tp == YuvType::YUV420P_YU12 || yuv_tp == YuvType::YUV420P_YV12)
+    {
+        const size_t chromaBytes = planeBytes / 4;
+        const unsigned char *plane1 = yuvBuf + planeBytes;
+        const unsigned char *plane2 = plane1 + chromaBytes;
+        const bool isYu12 = (yuv_tp == YuvType::YUV420P_YU12);
+        convertYUV2RGB888(yuvBuf, isYu12 ? plane1 : plane2, isYu12 ? plane2 : plane1, rgb888Buf,
+                          bitDepth, width, width / 2, width / 2, width, height, YuvRatioType::UV420, wholepixperline);
+        return;
+    }
+    if (yuv_tp == YuvType::YUV400)
+    {
+        convertYUV2RGB888(yuvBuf, nullptr, nullptr, rgb888Buf,
+                          bitDepth, width, 0, 0, width, height, YuvRatioType::UV400, wholepixperline);
+        return;
+    }
+
+    const int shift = is16Bit ? (bitDepth - BIT8) : 0;
+    if (yuv_tp == YuvType::YUV444_INTERLEAVE)
+    {
+        if (is16Bit)
+            unpackYuv444Interleave(reinterpret_cast<const uint16_t *>(yuvBuf), rgb888Buf, shift, width, height, wholepixperline);
+        else
+            unpackYuv444Interleave(yuvBuf, rgb888Buf, 0, width, height, wholepixperline);
+    }
+    else if (yuv_tp == YuvType::YUV422_UYVY)
+    {
+        if (is16Bit)
+            unpackYuv422Packed<uint16_t, true>(reinterpret_cast<const uint16_t *>(yuvBuf), rgb888Buf, shift, width, height, wholepixperline);
+        else
+            unpackYuv422Packed<uint8_t, true>(yuvBuf, rgb888Buf, 0, width, height, wholepixperline);
+    }
+    else if (yuv_tp == YuvType::YUV422_YUYV)
+    {
+        if (is16Bit)
+            unpackYuv422Packed<uint16_t, false>(reinterpret_cast<const uint16_t *>(yuvBuf), rgb888Buf, shift, width, height, wholepixperline);
+        else
+            unpackYuv422Packed<uint8_t, false>(yuvBuf, rgb888Buf, 0, width, height, wholepixperline);
+    }
+    else if (yuv_tp == YuvType::YUV422_YUYV_AS1)
+    {
+        if (is16Bit)
+            unpackYuv422As1<uint32_t, true>(reinterpret_cast<const uint32_t *>(yuvBuf), rgb888Buf, bitDepth, width, height, wholepixperline);
+        else
+            unpackYuv422As1<uint16_t, true>(reinterpret_cast<const uint16_t *>(yuvBuf), rgb888Buf, bitDepth, width, height, wholepixperline);
+    }
+    else if (yuv_tp == YuvType::YUV422_UYVY_AS1)
+    {
+        if (is16Bit)
+            unpackYuv422As1<uint32_t, false>(reinterpret_cast<const uint32_t *>(yuvBuf), rgb888Buf, bitDepth, width, height, wholepixperline);
+        else
+            unpackYuv422As1<uint16_t, false>(reinterpret_cast<const uint16_t *>(yuvBuf), rgb888Buf, bitDepth, width, height, wholepixperline);
+    }
+    else if (yuv_tp == YuvType::YUV420_NV12)
+    {
+        if (is16Bit)
+            unpackYuv420SemiPlanar<uint16_t, false>(reinterpret_cast<const uint16_t *>(yuvBuf), rgb888Buf, shift, width, height, wholepixperline);
+        else
+            unpackYuv420SemiPlanar<uint8_t, false>(yuvBuf, rgb888Buf, 0, width, height, wholepixperline);
+    }
+    else if (yuv_tp == YuvType::YUV420_NV21)
+    {
+        if (is16Bit)
+            unpackYuv420SemiPlanar<uint16_t, true>(reinterpret_cast<const uint16_t *>(yuvBuf), rgb888Buf, shift, width, height, wholepixperline);
+        else
+            unpackYuv420SemiPlanar<uint8_t, true>(yuvBuf, rgb888Buf, 0, width, height, wholepixperline);
+    }
+
+    convertPackedYuvToRgbInPlace(rgb888Buf, width, height, wholepixperline);
+}
+
+void convertYUV2RGB888(const unsigned char *yBuf, const unsigned char *uBuf, const unsigned char *vBuf, unsigned char *rgb888Buf,
+                      int bitDepth, int y_stride, int u_stride, int v_stride, int width, int height, YuvRatioType yuv_tp, int rgb_line_stride)
+{
+    if (bitDepth > BIT8 && bitDepth <= BIT16)
+    {
+        unpackPlanarYuv(reinterpret_cast<const uint16_t *>(yBuf),
+                        reinterpret_cast<const uint16_t *>(uBuf),
+                        reinterpret_cast<const uint16_t *>(vBuf),
+                        rgb888Buf, bitDepth - BIT8, y_stride, u_stride, v_stride,
+                        width, height, yuv_tp, rgb_line_stride);
+    }
+    else if (bitDepth <= BIT8)
+    {
+        unpackPlanarYuv(yBuf, uBuf, vBuf, rgb888Buf, 0, y_stride, u_stride, v_stride,
+                        width, height, yuv_tp, rgb_line_stride);
     }
 
     if (yuv_tp != YuvRatioType::UV400)
     {
-        for (int i = 0; i < height; i++)
-        {
-            for (int j = 0; j < width; j++)
-            {
-                const short y_val = (short)rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 0];
-                const short cb_v = static_cast<short>((int)(rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 1]) - 128);
-                const short cr_v = static_cast<short>((int)(rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 2]) - 128);
-                const short r_val = static_cast<short>((float)y_val + (1.403F * (float)cr_v)); // NOLINT(readability-function-cognitive-complexity)
-                const short g_val = static_cast<short>((float)y_val - (0.714F * (float)cr_v) - (0.344F * (float)cb_v)); // NOLINT(readability-function-cognitive-complexity)
-                const short b_val = static_cast<short>((float)y_val + (1.773F * (float)cb_v)); // NOLINT(readability-function-cognitive-complexity)
-
-                rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 0] = static_cast<unsigned char>(CLIP3(r_val, 0, 255));
-                rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 1] = static_cast<unsigned char>(CLIP3(g_val, 0, 255));
-                rgb888Buf[(i * rgb_line_stride * 3) + (j * 3) + 2] = static_cast<unsigned char>(CLIP3(b_val, 0, 255));
-            }
-        }
+        convertPackedYuvToRgbInPlace(rgb888Buf, width, height, rgb_line_stride);
     }
 }
