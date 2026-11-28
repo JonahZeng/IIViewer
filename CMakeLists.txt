@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20 FATAL_ERROR)
-project(IIViewer VERSION 1.3.1 LANGUAGES CXX)
+project(IIViewer VERSION 1.3.2 LANGUAGES CXX)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_SOURCE_DIR}/bin/Release)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG ${CMAKE_SOURCE_DIR}/bin/Debug)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL ${CMAKE_SOURCE_DIR}/bin/MinSizeRel)
@@ -467,6 +467,7 @@ elseif(UNIX AND NOT APPLE)
 endif()
 
 set(CPACK_PACKAGE_INSTALL_DIRECTORY "${PROJECT_NAME}")
+set(CPACK_PACKAGE_VENDOR "JonahZeng")
 set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_SOURCE_DIR}/LICENSE.txt")
 if(WIN32)
     set(_wix_license_rtf "${CMAKE_BINARY_DIR}/LICENSE.rtf")
@@ -497,21 +498,16 @@ if(WIN32)
     set(CPACK_WIX_EXTRA_SOURCES "${CMAKE_SOURCE_DIR}/cmake/wix_extra_dirs.wxs")
     set(CPACK_WIX_PRODUCT_ICON "${CMAKE_SOURCE_DIR}/icon/icon.ico")
 
-    # NSIS 需要显式声明要为哪个可执行文件创建开始菜单和桌面快捷方式。
+    # 保持 CPACK_PACKAGE_EXECUTABLES 为空以避免与 WiX 自定义快捷方式配置冲突，
+    # 通过 NSIS 专用宏在 MUI_STARTMENU 块内创建/卸载开始菜单快捷方式（兼容静默安装与交互式安装）。
     set(CPACK_PACKAGE_EXECUTABLES "")
     set(CPACK_NSIS_MENU_LINKS "")
     set(CPACK_CREATE_DESKTOP_LINKS "")
-    set(CPACK_NSIS_INSTALLED_ICON_NAME "bin/IIViewer.exe")
-    set(CPACK_NSIS_EXTRA_INSTALL_COMMANDS
-        "CreateDirectory \\\"$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\"
-StrCmp \\\"$START_MENU\\\" \\\"1\\\" 0 +2
-  CreateShortCut \\\"$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\IIViewer.lnk\\\" \\\"$INSTDIR\\\\bin\\\\IIViewer.exe\\\"
-StrCmp \\\"$DESKTOP\\\" \\\"1\\\" 0 +2
-  CreateShortCut \\\"$DESKTOP\\\\IIViewer.lnk\\\" \\\"$INSTDIR\\\\bin\\\\IIViewer.exe\\\"")
-    set(CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS
-        "Delete \\\"$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\IIViewer.lnk\\\"
-Delete \\\"$DESKTOP\\\\IIViewer.lnk\\\"
-RMDir /r \\\"$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\"")
+    set(CPACK_NSIS_INSTALLED_ICON_NAME "bin\\\\IIViewer.exe")
+    set(CPACK_NSIS_CREATE_ICONS_EXTRA
+        "CreateShortCut '$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\IIViewer.lnk' '$INSTDIR\\\\bin\\\\IIViewer.exe'")
+    set(CPACK_NSIS_DELETE_ICONS_EXTRA
+        "Delete '$SMPROGRAMS\\\\$MUI_TEMP\\\\IIViewer.lnk'")
     set(CPACK_NSIS_MUI_ICON "${CMAKE_SOURCE_DIR}/icon/icon.ico")
     set(CPACK_NSIS_MUI_UNIICON "${CMAKE_SOURCE_DIR}/icon/icon.ico")
 elseif(UNIX AND NOT APPLE)

@@ -9,6 +9,8 @@
 #include <QUrl>
 #include <QPushButton>
 #include <QNetworkAccessManager>
+#include <cstdint>
+#include <functional>
 
 class QScreen;
 class QWindow;
@@ -19,7 +21,11 @@ class IIViewer final: public QMainWindow
 
 public:
     explicit IIViewer(QString& needOpenFilePath, QWidget *parent = nullptr);
-    virtual ~IIViewer();
+    ~IIViewer() override;
+    IIViewer(const IIViewer &) = delete;
+    IIViewer &operator=(const IIViewer &) = delete;
+    IIViewer(IIViewer &&) = delete;
+    IIViewer &operator=(IIViewer &&) = delete;
     void setTitle();
     void closeEvent(QCloseEvent *event) override;
     void dragEnterEvent(QDragEnterEvent *event) override;
@@ -42,24 +48,50 @@ private:
     void applyNativeSnapLayout();
     void refreshNativeShadow();
     void initNativeFrame();
-    void loadFile(const QString &fileName, int scrollArea);
+    enum class ImageFileFormat : uint8_t
+    {
+        Unsupported,
+        Standard,
+        Heif,
+        Raw,
+        Pnm,
+        Pgm,
+        Yuv,
+        Rgb,
+        Dng
+    };
+    static ImageFileFormat detectImageFormat(const QString &fileName);
+    bool openLocalFile(const QString &filePath, int pane, bool updateWorkPath = false);
+    bool reloadPane(int pane);
+    void closeFile(int pane);
+    bool commitLoadedImage(int pane, const QString &fileName, const QSize &imageSize,
+                           bool reload, const std::function<void(ImageWidget *)> &applyPixmap,
+                           bool addToHistory = true);
+    bool loadFile(const QString &fileName, int scrollArea, bool reload = false);
     void loadNetworkImage(const QUrl &url, int scrollArea);
     static bool isRemoteUrl(const QString &s);
-    void reLoadFile(int scrollArea);
-    void loadYuvFile(const QString &fileName, int scrollArea, bool reload=false);
-    void loadRgbFile(const QString &fileName, int scrollArea, bool reload=false);
-    void loadRawFile(const QString &fileName, int scrollArea, bool reload=false);
-    void loadPnmFile(const QString &fileName, int scrollArea, bool reload=false);
-    void loadPgmFile(const QString &fileName, int scrollArea, bool reload=false);
-    void loadHeifFile(const QString &fileName, int scrollArea, bool reload=false);
-    void loadDngFile(const QString &fileName, int scrollArea, bool reload=false);
+    bool loadStandardImageFile(const QString &fileName, int scrollArea, bool reload, bool autoTransform);
+    bool loadYuvFile(const QString &fileName, int scrollArea, bool reload = false);
+    bool loadRgbFile(const QString &fileName, int scrollArea, bool reload = false);
+    bool loadRawFile(const QString &fileName, int scrollArea, bool reload = false);
+    bool loadPnmFile(const QString &fileName, int scrollArea, bool reload = false);
+    bool loadPgmFile(const QString &fileName, int scrollArea, bool reload = false);
+    bool loadHeifFile(const QString &fileName, int scrollArea, bool reload = false);
+    bool loadDngFile(const QString &fileName, int scrollArea, bool reload = false);
     void loadFilePostProcessLayoutAndScrollValue(int leftOrRight);
-    void setImage(QString &image, int leftOrRight);
-    void setYuvImage(QString &imageName, YuvType tp, int bitDepth, int width, int height, int pixSize, int leftOrRight);
-    void setRgbImage(QString &imageName, int bitDepth, int width, int height, int pixSize, int leftOrRight);
-    void setRawImage(QString &image, BayerPatternType bay, ByteOrderType order, int bitDepth, bool compact, int width, int height, int leftOrRight);
-    void setDngRawImage(QString &image, BayerPatternType bay, ByteOrderType order, int bitDepth, bool compact, int width, int height, int leftOrRight, const uint8_t* raw_buffer);
-    void setDngPnmImage(QString &imageName, int bitDepth, int width, int height, int leftOrRight, const uint8_t* rgb_buffer);
+    void resetEmptyContainerSize(int pane, bool requireVisible = false);
+    void applyWorkAreaMode(bool doubleMode);
+    void toggleDockWidget(QDockWidget *dock, bool checked);
+    void openFileDialog(int pane);
+    void openUrlDialog(int pane);
+    void setTheme(int themeIdx);
+    void syncRoiEdits(int srcPane, int dstPane) const;
+    void flushPaintPosEdit(int pane, QPointF startPt, QPointF endPt) const;
+    void handleInputPaintPos(int pane);
+    void plotContourf(int pane);
+    void syncZoom(int targetPane, int zoomIdx, bool isZoomIn);
+    void handleRightMouseBtnDrag(int pane, QPointF startPt, QPointF endPt);
+    void syncScrollBar(int srcPane, Qt::Orientation orientation, int value);
     void openGivenFileFromCmdArgv(QString& image);
     void addFileToHistory(const QString &filePath);
     void scrollToPixelPos(const QPoint& pixelPos);
@@ -68,48 +100,13 @@ protected:
     void showEvent(QShowEvent *event) override;
 
 public slots:
-    void onOpenFileAction();
-    void onOpenUrlAction();
-    void onCloseLeftFileAction();
-    void onCloseRightFileAction();
-    void onReloadFileAction();
     void setPenWidth(int width);
-    void setTheme();
     void onUseRoiAction(bool check);
     void onUseMoveAction(bool check);
-    void onSingleImgModeAction(bool check);
-    void onDoubleImgModeAction(bool check);
     void onSysOptionAction(bool check);
-    void toggleDataAnalyseDockWgt(bool checked);
-    void togglePlayListDockWgt(bool checked);
-    void syncRightPos() const;
-    void syncLeftPos() const;
-    void flushPaintPosEdit0(QPointF startPt, QPointF endPt) const;
-    void flushPaintPosEdit1(QPointF startPt, QPointF endPt) const;
-    void handleInputPaintPos0();
-    void handleInputPaintPos1();
-    void plotContourf();
     // void plotRgbHist();
     void selectPenPaintColor();
-    void zoomIn0(int zoomIdx);
-    void zoomIn1(int zoomIdx);
-    void zoomOut0(int zoomIdx);
-    void zoomOut1(int zoomIdx);
     void clearPaint();
-    void handleRightMouseBtnDrag0(QPointF startPt, QPointF endPt);
-    void handleRightMouseBtnDrag1(QPointF startPt, QPointF endPt);
-    void setScrollArea1Master()
-    {
-        masterScrollarea = ui.scrollArea[1];
-    }
-    void setScrollArea0Master()
-    {
-        masterScrollarea = ui.scrollArea[0];
-    }
-    void syncScrollArea1_horScBarVal(int);
-    void syncScrollArea1_verScBarVal(int);
-    void syncScrollArea0_horScBarVal(int);
-    void syncScrollArea0_verScBarVal(int);
     void updateExchangeBtn();
     void updateZoomLabelText();
     void refreshIcons();

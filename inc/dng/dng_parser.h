@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "dng/tiff_reader.h"
 #include "dng/dng_image.h"
@@ -18,7 +18,7 @@ public:
     static DngImage parse(const std::string& path);
 
 private:
-    DngParser(TiffReader& reader);
+    explicit DngParser(TiffReader& reader);
 
     // Find the RAW IFD: walk SubIFDs from the main IFD, pick the one
     // with PhotometricInterpretation == CFA (32803) and NewSubfileType == 0.
@@ -44,7 +44,7 @@ private:
     void parse_opcodes(const IFD& raw_ifd);
     void parse_camera_info(const IFD& main_ifd);
 
-    TiffReader& reader_;
+    TiffReader* reader_;
     DngImage result_;
 };
 

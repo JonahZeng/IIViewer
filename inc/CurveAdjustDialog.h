@@ -23,8 +23,7 @@ class CurveAdjustChart final : public QChart
     Q_OBJECT
 public:
     CurveAdjustChart() = delete;
-    CurveAdjustChart(quint16 m_srcImgBits);
-    ~CurveAdjustChart() = default;
+    explicit CurveAdjustChart(quint16 m_srcImgBits);
 private slots:
     void pointSelected(QPointF pst);
 protected:
@@ -48,7 +47,6 @@ class CurveAdjustDialog final : public QDialog
 public:
     CurveAdjustDialog() = delete;
     CurveAdjustDialog(QImage* disp_image, void* src_img, OpenedImageType img_type, quint16 src_img_bits, const std::array<QPoint, 9>& preset_curve, QWidget* parent = nullptr);
-    ~CurveAdjustDialog() = default;
     void setYuvType(YuvType tp)
     {
         if(m_originImgType == OpenedImageType::YUV_IMG)
@@ -59,32 +57,30 @@ public:
 signals:
     void updateDisp(const std::array<QPoint, 9>&);
 
-private slots:
+private:
     void onResetClicked();
     void onApplyClicked();
     void onCancelClicked();
 
-private:
     void initUI();
     void applyCurveToImage();
     void updateChartFromCurve();
     void updateCurveFromChart();
     void calculateSplineLutFromCurve();
 
-private:
     void* m_originalImage;
     OpenedImageType m_originImgType;
     QImage* m_dispImage;
     YuvType m_yuvType;
     
-    QPushButton* m_resetButton;
-    QPushButton* m_applyButton;
-    QPushButton* m_cancelButton;
+    QPushButton* m_resetButton = nullptr;
+    QPushButton* m_applyButton = nullptr;
+    QPushButton* m_cancelButton = nullptr;
     QChartView* m_chartView;
     CurveAdjustChart* m_chart;
 
     std::array<QPoint, 9> m_rgbCurve;
 
     quint16 m_srcImgBits;
-    std::array<uint32_t, 257> srcToDispLut; // 映射曲线，X轴采样256点[0, 256]
+    std::array<uint32_t, 257> srcToDispLut{}; // 映射曲线，X轴采样256点[0, 256]
 };

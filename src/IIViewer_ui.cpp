@@ -1,4 +1,5 @@
 #include "IIViewer_ui.h"
+#include "IIViewer.h"
 #include "IconResource.h"
 #include <QBoxLayout>
 #include <QButtonGroup>
@@ -7,36 +8,72 @@
 #include <QLabel>
 #include <QMenu>
 #include <QMenuBar>
-#include <QValidator>
 #include <QStyleFactory>
-#include "IIViewer.h"
+#include <QValidator>
 
-Ui::IIViewerUi::IIViewerUi() : titleBar(nullptr), toolBar(nullptr), openFileLeftAction(nullptr), openFileRightAction(nullptr),
-    reloadFileLeftAction(nullptr), reloadFileRightAction(nullptr),
-    exitAction(nullptr),
-    closeLeftAction(nullptr), closeRightAction(nullptr), dataAnalyseAction(nullptr), playListAction(nullptr), // aboutQtAction(nullptr), 
-    workAreaSingleModeAction(nullptr), workAreaDoubleModeAction(nullptr),
-    aboutThisAction(nullptr), checkUpdateAction(nullptr), onlineHelpAction(nullptr), useRoiToolAction(nullptr), useMoveToolAction(nullptr),
-    sysOptionAction(nullptr), penColorSetBtn(nullptr), penColorSetAction(nullptr), penWidthSbox(nullptr), penWidthAction(nullptr),
-    mainWidget(nullptr),
-    scrollArea{nullptr, nullptr}, scrollAreaCenterFrame(nullptr), imageLabelContianer{nullptr, nullptr}, imageLabel{nullptr, nullptr},
-    zoomRatioLabel(nullptr), exchangeAreaPreviewBtn(nullptr),
-    imageInfoBtn(nullptr), imageDiffInfoBtn(nullptr),
-    dataAnalyseDockWgt(nullptr), playListDockWgt(nullptr), paintOk0(nullptr), paintOk1(nullptr),
-    syncRight(nullptr), syncLeft(nullptr), clearPaintBtn(nullptr), start_x_edit0(nullptr), start_y_edit0(nullptr),
-    start_x_edit1(nullptr), start_y_edit1(nullptr), end_x_edit0(nullptr), end_y_edit0(nullptr), end_x_edit1(nullptr),
-    end_y_edit1(nullptr),
-    // plot_rgb_contourf_line(nullptr), plot_rgb_hist(nullptr), plot_yuv_contourf_line(nullptr),
-    // plot_yuv_hist(nullptr), 
-    fileHistoryTable(nullptr)
+namespace
 {
+QFrame *createSeparatorLine(QFrame::Shape shape)
+{
+    auto *line = new QFrame();
+    line->setFrameShape(shape);
+    line->setFrameShadow(QFrame::Plain);
+    line->setLineWidth(1);
+    line->setStyleSheet("color: #d9d9d9;");
+    return line;
 }
+
+QPushButton *createIconButton(const QString &iconName, const QString &tooltip,
+                              const QSize &iconSize, int maxWidth = -1, const QString &styleSheet = {})
+{
+    auto *btn = new QPushButton();
+    btn->setIcon(QIcon(iconPath(iconName)));
+    if (iconSize.isValid())
+    {
+        btn->setIconSize(iconSize);
+    }
+    if (maxWidth > 0)
+    {
+        btn->setMaximumWidth(maxWidth);
+    }
+    if (!styleSheet.isEmpty())
+    {
+        btn->setStyleSheet(styleSheet);
+    }
+    if (!tooltip.isEmpty())
+    {
+        btn->setToolTip(tooltip);
+    }
+    return btn;
+}
+} // namespace
 
 void Ui::IIViewerUi::setupUi(IIViewer *mainWindow)
 {
-    if(mainWindow->objectName().isEmpty()){
+    if (mainWindow->objectName().isEmpty())
+    {
         mainWindow->setObjectName(QString::fromUtf8("mainWindow"));
     }
+
+    auto makeAction = [mainWindow](const QString &text, const QString &iconName = {},
+                                   const QKeySequence &shortcut = {}, bool checkable = false, bool checked = false) {
+        auto *action = new QAction(text, mainWindow);
+        if (!iconName.isEmpty())
+        {
+            action->setIcon(QIcon(iconPath(iconName)));
+        }
+        if (!shortcut.isEmpty())
+        {
+            action->setShortcut(shortcut);
+        }
+        if (checkable)
+        {
+            action->setCheckable(true);
+            action->setChecked(checked);
+        }
+        return action;
+    };
+
     QMenuBar *mbar = nullptr;
 #ifdef Q_OS_WINDOWS
     mbar = new QMenuBar(mainWindow);
@@ -46,6 +83,7 @@ void Ui::IIViewerUi::setupUi(IIViewer *mainWindow)
 #else
     mbar = mainWindow->menuBar();
 #endif
+
     QMenu *fileMenu = mbar->addMenu(QApplication::translate("mainWindow", "&File", nullptr));
     toolBar = new QToolBar(mainWindow);
     toolBar->setAllowedAreas(Qt::ToolBarArea::TopToolBarArea);
@@ -54,141 +92,75 @@ void Ui::IIViewerUi::setupUi(IIViewer *mainWindow)
     toolBar->setStyleSheet("QToolBar { border: none; border-top: 1px solid palette(midlight); border-bottom: 1px solid palette(midlight); background: palette(window); spacing: 2px; }"
                            "QToolBar::separator { width: 1px; margin: 4px 6px; background: palette(mid); }");
     mainWindow->addToolBar(Qt::ToolBarArea::TopToolBarArea, toolBar);
-    // mbar->setStyleSheet("QMenuBar{background:rgb(128,128,128)}
-    // QMenuBar::item:selected{background:rgb(128,128,128)}
-    // QMenu{background:rgb(128,128,128)}
-    // QMenu::item:selected{background-color:#654321;}");
-    openFileLeftAction = new QAction(QApplication::translate("mainWindow", "Open file in left", nullptr), mainWindow);
-    openFileLeftAction->setIcon(QIcon(iconPath("file-earmark-left")));
-    openFileLeftAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_L));
-    openFileRightAction = new QAction(QApplication::translate("mainWindow", "Open file in right", nullptr), mainWindow);
-    openFileRightAction->setIcon(QIcon(iconPath("file-earmark-right")));
-    openFileRightAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_R));
-    openUrlLeftAction = new QAction(QApplication::translate("mainWindow", "Open image from URL in left", nullptr), mainWindow);
-    openUrlLeftAction->setIcon(QIcon(iconPath("open-url-left")));
-    openUrlRightAction = new QAction(QApplication::translate("mainWindow", "Open image from URL in right", nullptr), mainWindow);
-    openUrlRightAction->setIcon(QIcon(iconPath("open-url-right")));
-    reloadFileLeftAction = new QAction(QApplication::translate("mainWindow", "Reload left image", nullptr), mainWindow);
-    reloadFileLeftAction->setIcon(QIcon(iconPath("reload-left")));
-    reloadFileRightAction = new QAction(QApplication::translate("mainWindow", "Reload right image", nullptr), mainWindow);
-    reloadFileRightAction->setIcon(QIcon(iconPath("reload-right")));
 
-    exitAction = new QAction(QApplication::translate("mainWindow", "Exit", nullptr), mainWindow);
-    exitAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Q));
-    closeLeftAction = new QAction(QApplication::translate("mainWindow", "Close left image", nullptr), mainWindow);
-    closeLeftAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_L));
-    closeLeftAction->setIcon(QIcon(iconPath("file-x")));
-    closeRightAction = new QAction(QApplication::translate("mainWindow", "Close right image", nullptr), mainWindow);
-    closeRightAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
-    closeRightAction->setIcon(QIcon(iconPath("file-x")));
-    fileMenu->addAction(openFileLeftAction);
-    fileMenu->addAction(openFileRightAction);
-    fileMenu->addAction(openUrlLeftAction);
-    fileMenu->addAction(openUrlRightAction);
-    fileMenu->addAction(reloadFileLeftAction);
-    fileMenu->addAction(reloadFileRightAction);
-    fileMenu->addAction(closeLeftAction);
-    fileMenu->addAction(closeRightAction);
+    openFileLeftAction = makeAction(QApplication::translate("mainWindow", "Open file in left", nullptr), "file-earmark-left", QKeySequence(Qt::CTRL | Qt::Key_L));
+    openFileRightAction = makeAction(QApplication::translate("mainWindow", "Open file in right", nullptr), "file-earmark-right", QKeySequence(Qt::CTRL | Qt::Key_R));
+    openUrlLeftAction = makeAction(QApplication::translate("mainWindow", "Open image from URL in left", nullptr), "open-url-left");
+    openUrlRightAction = makeAction(QApplication::translate("mainWindow", "Open image from URL in right", nullptr), "open-url-right");
+    reloadFileLeftAction = makeAction(QApplication::translate("mainWindow", "Reload left image", nullptr), "reload-left");
+    reloadFileRightAction = makeAction(QApplication::translate("mainWindow", "Reload right image", nullptr), "reload-right");
+    exitAction = makeAction(QApplication::translate("mainWindow", "Exit", nullptr), {}, QKeySequence(Qt::CTRL | Qt::Key_Q));
+    closeLeftAction = makeAction(QApplication::translate("mainWindow", "Close left image", nullptr), "file-x", QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_L));
+    closeRightAction = makeAction(QApplication::translate("mainWindow", "Close right image", nullptr), "file-x", QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
+
+    fileMenu->addActions({openFileLeftAction, openFileRightAction, openUrlLeftAction, openUrlRightAction,
+                          reloadFileLeftAction, reloadFileRightAction, closeLeftAction, closeRightAction});
     fileMenu->addSeparator();
     fileMenu->addAction(exitAction);
 
     QMenu *viewMenu = mbar->addMenu(QApplication::translate("mainWindow", "&View", nullptr));
-    QMenu *dockWidgetMenu = new QMenu(QApplication::translate("mainWindow", "panal", nullptr), mainWindow);
-    QMenu *workAreaModeMenu = new QMenu(QApplication::translate("mainWindow", "img mode", nullptr), mainWindow);
-    // dockWidgetMenu->setStyleSheet("QMenu{background:rgb(128,128,128)}QMenu::item:selected{background-color:#654321;}");
+    auto *dockWidgetMenu = new QMenu(QApplication::translate("mainWindow", "panal", nullptr), mainWindow);
+    auto *workAreaModeMenu = new QMenu(QApplication::translate("mainWindow", "img mode", nullptr), mainWindow);
     viewMenu->addMenu(dockWidgetMenu);
     viewMenu->addMenu(workAreaModeMenu);
-    dataAnalyseAction = new QAction(QApplication::translate("mainWindow", "data analyse", nullptr), mainWindow);
-    dataAnalyseAction->setIcon(QIcon(iconPath("data-analyse")));
-    playListAction = new QAction(QApplication::translate("mainWindow", "play list", nullptr), mainWindow);
-    playListAction->setIcon(QIcon(iconPath("play-list")));
-    dockWidgetMenu->addAction(dataAnalyseAction);
-    dockWidgetMenu->addAction(playListAction);
-    dataAnalyseAction->setCheckable(true);
-    dataAnalyseAction->setChecked(false);
-    playListAction->setCheckable(true);
-    playListAction->setChecked(false);
 
-    workAreaSingleModeAction = new QAction(QApplication::translate("mainWindow", "normal mode", nullptr), mainWindow);
-    workAreaSingleModeAction->setIcon(QIcon(iconPath("single_rect")));
-    workAreaSingleModeAction->setCheckable(true);
-    workAreaSingleModeAction->setChecked(false);
-    workAreaDoubleModeAction = new QAction(QApplication::translate("mainWindow", "compare mode", nullptr), mainWindow);
-    workAreaDoubleModeAction->setIcon(QIcon(iconPath("double_rect")));
-    workAreaDoubleModeAction->setCheckable(true);
-    workAreaDoubleModeAction->setChecked(true);
-    workAreaModeMenu->addAction(workAreaSingleModeAction);
-    workAreaModeMenu->addAction(workAreaDoubleModeAction);
+    dataAnalyseAction = makeAction(QApplication::translate("mainWindow", "data analyse", nullptr), "data-analyse", {}, true, false);
+    playListAction = makeAction(QApplication::translate("mainWindow", "play list", nullptr), "play-list", {}, true, false);
+    dockWidgetMenu->addActions({dataAnalyseAction, playListAction});
 
-    QMenu *themeMenu = new QMenu(QApplication::translate("mainWindow", "theme", nullptr), mainWindow);
+    workAreaSingleModeAction = makeAction(QApplication::translate("mainWindow", "normal mode", nullptr), "single_rect", {}, true, false);
+    workAreaDoubleModeAction = makeAction(QApplication::translate("mainWindow", "compare mode", nullptr), "double_rect", {}, true, true);
+    workAreaModeMenu->addActions({workAreaSingleModeAction, workAreaDoubleModeAction});
+
+    auto *themeMenu = new QMenu(QApplication::translate("mainWindow", "theme", nullptr), mainWindow);
     themeMenu->setObjectName("themeMenu");
     themeMenu->setIcon(QIcon(iconPath("skin")));
-    auto themeStrings = QStyleFactory::keys();
+    const auto themeStrings = QStyleFactory::keys();
     for (const auto &theme : themeStrings)
     {
-        auto *themePtr = new QAction(theme, mainWindow);
-        themePtr->setCheckable(true);
-        if (theme == themeStrings.first())
-        {
-            themePtr->setChecked(true);
-        }
-        else
-        {
-            themePtr->setChecked(false);
-        }
-
+        QAction *themePtr = makeAction(theme, {}, {}, true, theme == themeStrings.first());
         themes.push_back(themePtr);
         themeMenu->addAction(themePtr);
     }
 
     QMenu *settingMenu = mbar->addMenu(QApplication::translate("mainWindow", "&Setting", nullptr));
-    QMenu *mouseForMenu = new QMenu(QApplication::translate("mainWindow", "mouse for", nullptr), mainWindow);
+    auto *mouseForMenu = new QMenu(QApplication::translate("mainWindow", "mouse for", nullptr), mainWindow);
     mouseForMenu->setObjectName("mouseForMenu");
-    useRoiToolAction = new QAction(QApplication::translate("mainWindow", "pen", nullptr), mainWindow);
-    useRoiToolAction->setCheckable(true);
-    useRoiToolAction->setChecked(false);
-    useRoiToolAction->setIcon(QIcon(iconPath("bounding-box-circles")));
-    useMoveToolAction = new QAction(QApplication::translate("mainWindow", "move", nullptr), mainWindow);
-    useMoveToolAction->setCheckable(true);
-    useMoveToolAction->setChecked(false);
-    useMoveToolAction->setIcon(QIcon(iconPath("arrows-move")));
-    mouseForMenu->addAction(useMoveToolAction);
-    mouseForMenu->addAction(useRoiToolAction);
     mouseForMenu->setIcon(QIcon(iconPath("mouse")));
+    useRoiToolAction = makeAction(QApplication::translate("mainWindow", "pen", nullptr), "bounding-box-circles", {}, true, false);
+    useMoveToolAction = makeAction(QApplication::translate("mainWindow", "move", nullptr), "arrows-move", {}, true, false);
+    mouseForMenu->addActions({useMoveToolAction, useRoiToolAction});
 
-    sysOptionAction = new QAction(QApplication::translate("mainWindow", "options", nullptr), mainWindow);
-    sysOptionAction->setIcon(QIcon(iconPath("options")));
+    sysOptionAction = makeAction(QApplication::translate("mainWindow", "options", nullptr), "options");
     settingMenu->addMenu(mouseForMenu);
     settingMenu->addMenu(themeMenu);
     settingMenu->addAction(sysOptionAction);
 
     QMenu *helpMenu = mbar->addMenu(QApplication::translate("mainWindow", "&Help", nullptr));
-    aboutThisAction = new QAction(QApplication::translate("mainWindow", "About | Feedback", nullptr), mainWindow);
-    aboutThisAction->setIcon(QIcon(iconPath("info-circle")));
-    helpMenu->addAction(aboutThisAction);
-    checkUpdateAction = new QAction(QApplication::translate("mainWindow", "Check update", nullptr), mainWindow);
-    checkUpdateAction->setIcon(QIcon(iconPath("update_version")));
-    helpMenu->addAction(checkUpdateAction);
-    onlineHelpAction = new QAction(QApplication::translate("mainWindow", "Online help", nullptr), mainWindow);
-    onlineHelpAction->setIcon(QIcon(iconPath("help-circle")));
-    helpMenu->addAction(onlineHelpAction);
+    aboutThisAction = makeAction(QApplication::translate("mainWindow", "About | Feedback", nullptr), "info-circle");
+    checkUpdateAction = makeAction(QApplication::translate("mainWindow", "Check update", nullptr), "update_version");
+    onlineHelpAction = makeAction(QApplication::translate("mainWindow", "Online help", nullptr), "help-circle");
+    helpMenu->addActions({aboutThisAction, checkUpdateAction, onlineHelpAction});
 
-    toolBar->addAction(openFileLeftAction);
-    toolBar->addAction(openFileRightAction);
-    toolBar->addAction(openUrlLeftAction);
-    toolBar->addAction(openUrlRightAction);
-    toolBar->addAction(reloadFileLeftAction);
-    toolBar->addAction(reloadFileRightAction);
-    toolBar->addAction(closeLeftAction);
-    toolBar->addAction(closeRightAction);
-    toolBar->addAction(workAreaSingleModeAction);
-    toolBar->addAction(workAreaDoubleModeAction);
+    toolBar->addActions({openFileLeftAction, openFileRightAction, openUrlLeftAction, openUrlRightAction,
+                         reloadFileLeftAction, reloadFileRightAction, closeLeftAction, closeRightAction,
+                         workAreaSingleModeAction, workAreaDoubleModeAction});
     toolBar->addSeparator();
     toolBar->addAction(aboutThisAction);
     toolBar->addSeparator();
-    toolBar->addAction(useMoveToolAction);
-    toolBar->addAction(useRoiToolAction);
+    toolBar->addActions({useMoveToolAction, useRoiToolAction});
     toolBar->addSeparator();
+
     penColorSetBtn = new PenColorButton(toolBar);
     QPixmap penColorIcon(32, 32); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
     penColorIcon.fill(QColor(0, 0, 0));
@@ -196,7 +168,7 @@ void Ui::IIViewerUi::setupUi(IIViewer *mainWindow)
     penColorSetBtn->setVisible(false);
     penColorSetBtn->setEnabled(true);
     penColorSetAction = toolBar->addWidget(penColorSetBtn);
-    
+
     penWidthSbox = new QSpinBox(toolBar);
     penWidthSbox->setRange(1, 32); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
     penWidthSbox->setSingleStep(1);
@@ -209,48 +181,35 @@ void Ui::IIViewerUi::setupUi(IIViewer *mainWindow)
 
     mainWidget = new QFrame();
     mainWindow->setCentralWidget(mainWidget);
-    // mainWidget->setFrameStyle(QFrame::Box | QFrame::Sunken);
-    // mainWidget->setFrameStyle(QFrame::StyledPanel | QFrame::Plain);
-    // mainWidget->setFrameStyle(QFrame::NoFrame);
-    QHBoxLayout *scrollAreaLayout = new QHBoxLayout();
+    auto *scrollAreaLayout = new QHBoxLayout();
     scrollAreaLayout->setContentsMargins(0, 0, 0, 0);
     mainWidget->setLayout(scrollAreaLayout);
 
-    scrollArea.at(0) = new QScrollArea();
-    imageLabelContianer.at(0) = new QWidget();
-    scrollArea.at(0)->setWidget(imageLabelContianer.at(0));
-    scrollArea.at(0)->setAlignment(Qt::AlignmentFlag::AlignHCenter | Qt::AlignmentFlag::AlignVCenter);
-    scrollArea.at(0)->setHorizontalScrollBarPolicy(Qt::ScrollBarPolicy::ScrollBarAlwaysOn);
-    scrollArea.at(0)->setVerticalScrollBarPolicy(Qt::ScrollBarPolicy::ScrollBarAlwaysOn);
-    scrollArea.at(0)->setFrameShape(QFrame::Shape::NoFrame);
+    for (int i = 0; i < 2; ++i)
+    {
+        scrollArea.at(i) = new QScrollArea();
+        imageLabelContianer.at(i) = new QWidget();
+        scrollArea.at(i)->setWidget(imageLabelContianer.at(i));
+        scrollArea.at(i)->setAlignment(Qt::AlignmentFlag::AlignHCenter | Qt::AlignmentFlag::AlignVCenter);
+        scrollArea.at(i)->setHorizontalScrollBarPolicy(Qt::ScrollBarPolicy::ScrollBarAlwaysOn);
+        scrollArea.at(i)->setVerticalScrollBarPolicy(Qt::ScrollBarPolicy::ScrollBarAlwaysOn);
+        scrollArea.at(i)->setFrameShape(QFrame::Shape::NoFrame);
 
-    QVBoxLayout *imgLabelContianerLayout0 = new QVBoxLayout(imageLabelContianer.at(0));
-    imageLabel.at(0) = new ImageWidget(mainWindow->settings.penColor, 2, scrollArea.at(0));
-    imgLabelContianerLayout0->addWidget(imageLabel.at(0));
-    
+        auto *containerLayout = new QVBoxLayout(imageLabelContianer.at(i));
+        imageLabel.at(i) = new ImageWidget(mainWindow->settings.penColor, 2, scrollArea.at(i));
+        containerLayout->addWidget(imageLabel.at(i));
+    }
+
     zoomRatioLabel = new QLabel("1x");
     zoomRatioLabel->setAlignment(Qt::AlignmentFlag::AlignHCenter);
 
-    exchangeAreaPreviewBtn = new QPushButton();
-    exchangeAreaPreviewBtn->setMaximumWidth(20); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    exchangeAreaPreviewBtn->setIcon(QIcon(iconPath("right2left")));
-    exchangeAreaPreviewBtn->setStyleSheet("QPushButton{border: none}");
-    exchangeAreaPreviewBtn->setIconSize(QSize(30, 16)); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-
-    imageInfoBtn = new QPushButton();
-    imageInfoBtn->setIcon(QIcon(iconPath("img-info")));
-    imageInfoBtn->setMaximumWidth(20); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    imageInfoBtn->setStyleSheet("QPushButton{border: none} QPushButton:hover{background-color:#a8a8a8} QPushButton:pressed{background-color:#a7a7a7}");
-    imageInfoBtn->setToolTip(QCoreApplication::translate("mainWindow", "show image infomation", nullptr));
-
-    imageDiffInfoBtn = new QPushButton();
-    imageDiffInfoBtn->setIcon(QIcon(iconPath("compare_diff")));
-    imageDiffInfoBtn->setMaximumWidth(20); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    imageDiffInfoBtn->setStyleSheet("QPushButton{border: none} QPushButton:hover{background-color:#a8a8a8} QPushButton:pressed{background-color:#a7a7a7}");
-    imageDiffInfoBtn->setToolTip(QCoreApplication::translate("mainWindow", "show left and right image difference report", nullptr));
+    const QString centerIconBtnStyle = QStringLiteral("QPushButton{border: none} QPushButton:hover{background-color:#a8a8a8} QPushButton:pressed{background-color:#a7a7a7}");
+    exchangeAreaPreviewBtn = createIconButton("right2left", {}, QSize(30, 16), 20, QStringLiteral("QPushButton{border: none}")); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
+    imageInfoBtn = createIconButton("img-info", QCoreApplication::translate("mainWindow", "show image infomation", nullptr), QSize(), 20, centerIconBtnStyle); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
+    imageDiffInfoBtn = createIconButton("compare_diff", QCoreApplication::translate("mainWindow", "show left and right image difference report", nullptr), QSize(), 20, centerIconBtnStyle); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
 
     scrollAreaCenterFrame = new QFrame(mainWidget);
-    QVBoxLayout *centerLayout = new QVBoxLayout();
+    auto *centerLayout = new QVBoxLayout();
     scrollAreaCenterFrame->setLayout(centerLayout);
     centerLayout->addStretch(1);
     centerLayout->addWidget(zoomRatioLabel);
@@ -260,23 +219,11 @@ void Ui::IIViewerUi::setupUi(IIViewer *mainWindow)
     centerLayout->addStretch(1);
     centerLayout->setContentsMargins(0, 0, 0, 0);
 
-    scrollArea.at(1) = new QScrollArea();
-    imageLabelContianer.at(1) = new QWidget();
-    scrollArea.at(1)->setWidget(imageLabelContianer.at(1));
-    scrollArea.at(1)->setAlignment(Qt::AlignmentFlag::AlignHCenter | Qt::AlignmentFlag::AlignVCenter);
-    scrollArea.at(1)->setHorizontalScrollBarPolicy(Qt::ScrollBarPolicy::ScrollBarAlwaysOn);
-    scrollArea.at(1)->setVerticalScrollBarPolicy(Qt::ScrollBarPolicy::ScrollBarAlwaysOn);
-    scrollArea.at(1)->setFrameShape(QFrame::Shape::NoFrame);
-    QVBoxLayout *imgLabelContianerLayout1 = new QVBoxLayout(imageLabelContianer.at(1));
-    imageLabel.at(1) = new ImageWidget(mainWindow->settings.penColor, 2, scrollArea.at(1));
-    imgLabelContianerLayout1->addWidget(imageLabel.at(1));
-    
     scrollAreaLayout->addWidget(scrollArea.at(0), 1);
     scrollAreaLayout->addWidget(scrollAreaCenterFrame, 0);
     scrollAreaLayout->addWidget(scrollArea.at(1), 1);
 
     createDockWidget0(mainWindow);
-
     createDockWidget1(mainWindow);
 }
 
@@ -287,178 +234,54 @@ void Ui::IIViewerUi::createDockWidget0(IIViewer *mainWindow)
     dataAnalyseDockWgt->setWindowTitle(QCoreApplication::translate("mainWindow", "data analysis", nullptr));
     dataAnalyseDockWgt->setAllowedAreas(Qt::DockWidgetArea::LeftDockWidgetArea | Qt::DockWidgetArea::RightDockWidgetArea);
     dataAnalyseDockWgt->setStyleSheet("QDockWidget#dataAnalyseDockWgt { border: none; }");
-    QWidget *toolBoxContainer = new QWidget();
+
+    auto *toolBoxContainer = new QWidget();
     toolBoxContainer->setObjectName("dataAnalyseDockContainer");
     toolBoxContainer->setStyleSheet("QWidget#dataAnalyseDockContainer { border-left: 1px solid #c9c9c9; border-right: 1px solid #c9c9c9;}");
-    // QFrame *toolBoxContainer = new QFrame();
-    // toolBoxContainer->setFrameShape(QFrame::Shape::Box);
-    QVBoxLayout *vlayout = new QVBoxLayout();
+    auto *vlayout = new QVBoxLayout();
     vlayout->setContentsMargins(8, 8, 8, 8); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
     toolBoxContainer->setLayout(vlayout);
     dataAnalyseDockWgt->setWidget(toolBoxContainer);
-    const QIntValidator *imageSizeValidator = new QIntValidator(0, 10000, dataAnalyseDockWgt); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    QGridLayout *paintPosLayout0 = new QGridLayout();
-    QLabel *start_x_text = new QLabel("x0:");
-    start_x_edit0 = new QLineEdit();
-    // start_x_edit0->setMaximumWidth(55); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    start_x_edit0->setValidator(imageSizeValidator);
-    QLabel *start_y_text = new QLabel("y0:");
-    start_y_edit0 = new QLineEdit();
-    // start_y_edit0->setMaximumWidth(55); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    start_y_edit0->setValidator(imageSizeValidator);
-    paintPosLayout0->addWidget(start_x_text, 0, 0, 1, 1);
-    paintPosLayout0->addWidget(start_x_edit0, 0, 1, 1, 1);
-    paintPosLayout0->addWidget(start_y_text, 1, 0, 1, 1);
-    paintPosLayout0->addWidget(start_y_edit0, 1, 1, 1, 1);
-    QLabel *end_x_text = new QLabel("x1:");
-    end_x_edit0 = new QLineEdit();
-    // end_x_edit0->setMaximumWidth(55); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    end_x_edit0->setValidator(imageSizeValidator);
-    QLabel *end_y_text = new QLabel("y1:");
-    end_y_edit0 = new QLineEdit();
-    // end_y_edit0->setMaximumWidth(55); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    end_y_edit0->setValidator(imageSizeValidator);
-    paintPosLayout0->addWidget(end_x_text, 2, 0, 1, 1);
-    paintPosLayout0->addWidget(end_x_edit0, 2, 1, 1, 1);
-    paintPosLayout0->addWidget(end_y_text, 3, 0, 1, 1);
-    paintPosLayout0->addWidget(end_y_edit0, 3, 1, 1, 1);
-    paintOk0 = new QPushButton();
-    paintOk0->setIcon(QIcon(iconPath("check-lg")));
-    paintOk0->setIconSize(QSize(16, 16)); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    paintOk0->setToolTip(QCoreApplication::translate("mainWindow", "ok", nullptr));
-    paintPosLayout0->addWidget(paintOk0, 4, 0, 1, 2);
-    QFrame *vline1 = new QFrame();
-    vline1->setFrameShape(QFrame::VLine);
-    vline1->setFrameShadow(QFrame::Plain);
-    vline1->setLineWidth(1);
-    vline1->setStyleSheet("color: #d9d9d9;");
-    QVBoxLayout *syncLayout = new QVBoxLayout();
-    syncRight = new QPushButton();
-    syncRight->setIcon(QIcon(iconPath("arrow-right-short")));
-    syncRight->setIconSize(QSize(16, 16)); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    syncRight->setToolTip(QCoreApplication::translate("mainWindow", "sync coordinate to right", nullptr));
-    syncLeft = new QPushButton();
-    syncLeft->setIcon(QIcon(iconPath("arrow-left-short")));
-    syncLeft->setIconSize(QSize(16, 16)); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    syncLeft->setToolTip(QCoreApplication::translate("mainWindow", "sync coordinate to left", nullptr));
-    clearPaintBtn = new QPushButton();
-    clearPaintBtn->setIcon(QIcon(iconPath("eraser")));
-    clearPaintBtn->setIconSize(QSize(16, 16)); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    clearPaintBtn->setToolTip(QCoreApplication::translate("mainWindow", "clear", nullptr));
+
+    imageSizeValidator = new QIntValidator(0, 10000, dataAnalyseDockWgt); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
+    auto createRoiGrid = [validator = imageSizeValidator](RoiEditGroup &group) -> QGridLayout * {
+        auto *layout = new QGridLayout();
+        const std::array<std::pair<const char *, QLineEdit **>, 4> fields = {{
+            {"x0:", &group.startX},
+            {"y0:", &group.startY},
+            {"x1:", &group.endX},
+            {"y1:", &group.endY},
+        }};
+        for (int row = 0; row < static_cast<int>(fields.size()); ++row)
+        {
+            auto *edit = new QLineEdit();
+            edit->setValidator(validator);
+            *fields[row].second = edit;
+            layout->addWidget(new QLabel(fields[row].first), row, 0, 1, 1);
+            layout->addWidget(edit, row, 1, 1, 1);
+        }
+        group.applyBtn = createIconButton("check-lg", QCoreApplication::translate("mainWindow", "ok", nullptr), QSize(16, 16)); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
+        layout->addWidget(group.applyBtn, 4, 0, 1, 2);
+        return layout;
+    };
+
+    auto *syncLayout = new QVBoxLayout();
+    syncRight = createIconButton("arrow-right-short", QCoreApplication::translate("mainWindow", "sync coordinate to right", nullptr), QSize(16, 16)); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
+    syncLeft = createIconButton("arrow-left-short", QCoreApplication::translate("mainWindow", "sync coordinate to left", nullptr), QSize(16, 16)); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
+    clearPaintBtn = createIconButton("eraser", QCoreApplication::translate("mainWindow", "clear", nullptr), QSize(16, 16)); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
     syncLayout->addWidget(syncRight);
     syncLayout->addWidget(syncLeft);
     syncLayout->addWidget(clearPaintBtn);
-    QFrame *vline2 = new QFrame();
-    vline2->setFrameShape(QFrame::VLine);
-    vline2->setFrameShadow(QFrame::Plain);
-    vline2->setLineWidth(1);
-    vline2->setStyleSheet("color: #d9d9d9;");
 
-    QGridLayout *paintPosLayout1 = new QGridLayout();
-    QLabel *start_x_text1 = new QLabel("x0:");
-    start_x_edit1 = new QLineEdit();
-    // start_x_edit1->setMaximumWidth(55); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    start_x_edit1->setValidator(imageSizeValidator);
-    QLabel *start_y_text1 = new QLabel("y0:");
-    start_y_edit1 = new QLineEdit();
-    // start_y_edit1->setMaximumWidth(55); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    start_y_edit1->setValidator(imageSizeValidator);
-    paintPosLayout1->addWidget(start_x_text1, 0, 0, 1, 1);
-    paintPosLayout1->addWidget(start_x_edit1, 0, 1, 1, 1);
-    paintPosLayout1->addWidget(start_y_text1, 1, 0, 1, 1);
-    paintPosLayout1->addWidget(start_y_edit1, 1, 1, 1, 1);
-    QLabel *end_x_text1 = new QLabel("x1:");
-    end_x_edit1 = new QLineEdit();
-    // end_x_edit1->setMaximumWidth(55); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    end_x_edit1->setValidator(imageSizeValidator);
-    QLabel *end_y_text1 = new QLabel("y1:");
-    end_y_edit1 = new QLineEdit();
-    // end_y_edit1->setMaximumWidth(55); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    end_y_edit1->setValidator(imageSizeValidator);
-    paintPosLayout1->addWidget(end_x_text1, 2, 0, 1, 1);
-    paintPosLayout1->addWidget(end_x_edit1, 2, 1, 1, 1);
-    paintPosLayout1->addWidget(end_y_text1, 3, 0, 1, 1);
-    paintPosLayout1->addWidget(end_y_edit1, 3, 1, 1, 1);
-
-    paintOk1 = new QPushButton();
-    paintOk1->setIcon(QIcon(iconPath("check-lg")));
-    paintOk1->setIconSize(QSize(16, 16)); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    paintOk1->setToolTip(QCoreApplication::translate("mainWindow", "ok", nullptr));
-    paintPosLayout1->addWidget(paintOk1, 4, 0, 1, 2);
-
-    QHBoxLayout *paintPosLayout = new QHBoxLayout();
-    paintPosLayout->addLayout(paintPosLayout0);
-    paintPosLayout->addWidget(vline1);
+    auto *paintPosLayout = new QHBoxLayout();
+    paintPosLayout->addLayout(createRoiGrid(roiEdits.at(0)));
+    paintPosLayout->addWidget(createSeparatorLine(QFrame::VLine));
     paintPosLayout->addLayout(syncLayout);
-    paintPosLayout->addWidget(vline2);
-    paintPosLayout->addLayout(paintPosLayout1);
+    paintPosLayout->addWidget(createSeparatorLine(QFrame::VLine));
+    paintPosLayout->addLayout(createRoiGrid(roiEdits.at(1)));
 
     vlayout->addLayout(paintPosLayout);
-
-    QFrame *h_line = new QFrame();
-    h_line->setFrameShape(QFrame::HLine);
-    h_line->setFrameShadow(QFrame::Plain);
-    h_line->setLineWidth(1);
-    h_line->setStyleSheet("color: #d9d9d9;");
-    vlayout->addWidget(h_line);
-
-    // QGridLayout *plot_btn_layout = new QGridLayout();
-    // plot_rgb_contourf_line = new QPushButton(QCoreApplication::translate("mainWindow", "rgb contour/line", nullptr));
-    // plot_rgb_hist = new QPushButton(QCoreApplication::translate("mainWindow", "rgb hist", nullptr));
-    // plot_yuv_contourf_line = new QPushButton(QCoreApplication::translate("mainWindow", "yuv contour/line", nullptr));
-    // plot_yuv_hist = new QPushButton(QCoreApplication::translate("mainWindow", "yuv hist", nullptr));
-    // plot_btn_layout->addWidget(plot_rgb_contourf_line, 0, 0, 1, 1);
-    // plot_btn_layout->addWidget(plot_rgb_hist, 0, 1, 1, 1);
-    // plot_btn_layout->addWidget(plot_yuv_contourf_line, 1, 0, 1, 1);
-    // plot_btn_layout->addWidget(plot_yuv_hist, 1, 1, 1, 1);
-
-    // vlayout->addLayout(plot_btn_layout);
-
-    // QGridLayout *rgb2yuv_mat_layout = new QGridLayout();
-    // QLabel *rgb2yuv_mat_label = new QLabel("rgb2yuv:");
-    // rgb2yuv_mat_layout->addWidget(rgb2yuv_mat_label, 0, 0, 1, 1);
-    // QDoubleValidator *validtor = new QDoubleValidator(-5.0, 5.0, 10, dataAnalyseDockWgt);
-    // rgb2yuv_mat_0 = new QLineEdit("0.299");
-    // rgb2yuv_mat_0->setMaximumWidth(55);
-    // rgb2yuv_mat_0->setValidator(validtor);
-    // rgb2yuv_mat_1 = new QLineEdit("0.587");
-    // rgb2yuv_mat_1->setMaximumWidth(55);
-    // rgb2yuv_mat_1->setValidator(validtor);
-    // rgb2yuv_mat_2 = new QLineEdit("0.114");
-    // rgb2yuv_mat_2->setMaximumWidth(55);
-    // rgb2yuv_mat_2->setValidator(validtor);
-    // rgb2yuv_mat_3 = new QLineEdit("-0.147");
-    // rgb2yuv_mat_3->setMaximumWidth(55);
-    // rgb2yuv_mat_3->setValidator(validtor);
-    // rgb2yuv_mat_4 = new QLineEdit("-0.289");
-    // rgb2yuv_mat_4->setMaximumWidth(55);
-    // rgb2yuv_mat_4->setValidator(validtor);
-    // rgb2yuv_mat_5 = new QLineEdit("0.436");
-    // rgb2yuv_mat_5->setMaximumWidth(55);
-    // rgb2yuv_mat_5->setValidator(validtor);
-    // rgb2yuv_mat_6 = new QLineEdit("0.615");
-    // rgb2yuv_mat_6->setMaximumWidth(55);
-    // rgb2yuv_mat_6->setValidator(validtor);
-    // rgb2yuv_mat_7 = new QLineEdit("-0.515");
-    // rgb2yuv_mat_7->setMaximumWidth(55);
-    // rgb2yuv_mat_7->setValidator(validtor);
-    // rgb2yuv_mat_8 = new QLineEdit("-0.100");
-    // rgb2yuv_mat_8->setMaximumWidth(55);
-    // rgb2yuv_mat_8->setValidator(validtor);
-    // rgb2yuv_mat_layout->addWidget(rgb2yuv_mat_0, 1, 0, 1, 1);
-    // rgb2yuv_mat_layout->addWidget(rgb2yuv_mat_1, 1, 1, 1, 1);
-    // rgb2yuv_mat_layout->addWidget(rgb2yuv_mat_2, 1, 2, 1, 1);
-    // rgb2yuv_mat_layout->addWidget(rgb2yuv_mat_3, 2, 0, 1, 1);
-    // rgb2yuv_mat_layout->addWidget(rgb2yuv_mat_4, 2, 1, 1, 1);
-    // rgb2yuv_mat_layout->addWidget(rgb2yuv_mat_5, 2, 2, 1, 1);
-    // rgb2yuv_mat_layout->addWidget(rgb2yuv_mat_6, 3, 0, 1, 1);
-    // rgb2yuv_mat_layout->addWidget(rgb2yuv_mat_7, 3, 1, 1, 1);
-    // rgb2yuv_mat_layout->addWidget(rgb2yuv_mat_8, 3, 2, 1, 1);
-    // rgb2yuv_mat_layout->setColumnMinimumWidth(0, 20);
-    // rgb2yuv_mat_layout->setColumnMinimumWidth(1, 20);
-    // rgb2yuv_mat_layout->setColumnMinimumWidth(2, 20);
-
-    // vlayout->addLayout(rgb2yuv_mat_layout);
+    vlayout->addWidget(createSeparatorLine(QFrame::HLine));
     vlayout->addStretch(1);
 
     mainWindow->addDockWidget(Qt::LeftDockWidgetArea, dataAnalyseDockWgt);
@@ -470,30 +293,22 @@ void Ui::IIViewerUi::createDockWidget1(IIViewer *mainWindow)
     playListDockWgt->setAllowedAreas(Qt::DockWidgetArea::LeftDockWidgetArea | Qt::DockWidgetArea::RightDockWidgetArea);
     playListDockWgt->setWindowTitle(QApplication::translate("mainWindow", "play list", nullptr));
 
-    // playListDockWgt->setStyleSheet(
-    //     "QDockWidget { border: 2px solid #448aff; border-radius: 4px; } QDockWidget::title { background: #e0e0e0;  padding: 4px; }"
-    // );
-    
-    // playListDockWgt.setFeatures(QDockWidget.DockWidgetClosable |
-    // QDockWidget.DockWidgetMovable | QDockWidget.DockWidgetFloatable |
-    // QDockWidget.DockWidgetVerticalTitleBar)
-    QWidget *pltWgtContainer = new QWidget();
-
+    auto *pltWgtContainer = new QWidget();
     pltWgtContainer->setObjectName("playListDockWgtContainer");
     pltWgtContainer->setStyleSheet("QWidget#playListDockWgtContainer { border-left: 1px solid #c9c9c9; border-right: 1px solid #c9c9c9;}");
 
-    QVBoxLayout *vlayout = new QVBoxLayout();
+    auto *vlayout = new QVBoxLayout();
     pltWgtContainer->setLayout(vlayout);
     playListDockWgt->setWidget(pltWgtContainer);
 
     // Create file history table
     fileHistoryTable = new QTableWidget(pltWgtContainer);
     fileHistoryTable->setColumnCount(2);
-    fileHistoryTable->setHorizontalHeaderLabels(QStringList() << QApplication::translate("mainWindow", "File Name", nullptr) << QApplication::translate("mainWindow", "Operation", nullptr));
+    fileHistoryTable->setHorizontalHeaderLabels(QStringList() << QApplication::translate("mainWindow", "File Name", nullptr)
+                                                              << QApplication::translate("mainWindow", "Operation", nullptr));
     fileHistoryTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     fileHistoryTable->setSelectionMode(QAbstractItemView::SingleSelection);
     fileHistoryTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    // fileHistoryTable->horizontalHeader()->setStretchLastSection(true);
     fileHistoryTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     fileHistoryTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Fixed);
     fileHistoryTable->setColumnWidth(1, 70); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
@@ -504,6 +319,5 @@ void Ui::IIViewerUi::createDockWidget1(IIViewer *mainWindow)
     fileHistoryTable->viewport()->setMouseTracking(true);
 
     vlayout->addWidget(fileHistoryTable);
-    // vlayout->addStretch(1);
     mainWindow->addDockWidget(Qt::DockWidgetArea::LeftDockWidgetArea, playListDockWgt);
 }

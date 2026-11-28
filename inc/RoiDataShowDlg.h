@@ -9,15 +9,14 @@ class RoiDataShowDlg final : public QDialog
 public:
     RoiDataShowDlg() = delete;
     explicit RoiDataShowDlg(QWidget *parent);
-    ~RoiDataShowDlg() = default;
-    void setRoiExportText(const QString&);
-
-public slots:
-    void onCloseBtn();
+    void setRoiExportText(const QString &info);
 
 private:
     void initUI();
     QTextEdit* roiInfoEdit;
     QPushButton* closeBtn;
+
+public slots:
+    void onCloseBtn();
 };
 

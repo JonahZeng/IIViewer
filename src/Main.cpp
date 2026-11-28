@@ -165,11 +165,15 @@ int main(int argc, char* argv[])
                                           qt_locale.startsWith("zh_HK") ||
                                           qt_locale.startsWith("zh_MO") ||
                                           qt_locale == "zh-Hant";
-        const QString qmFileName = isKorean
-                                       ? QString("IIViewer_ko.qm")
-                                       : (isTraditionalChinese
-                                              ? QString("IIViewer_zh_TW.qm")
-                                              : QString("IIViewer_zh.qm"));
+        QString qmFileName = QStringLiteral("IIViewer_zh.qm");
+        if (isKorean)
+        {
+            qmFileName = QStringLiteral("IIViewer_ko.qm");
+        }
+        else if (isTraditionalChinese)
+        {
+            qmFileName = QStringLiteral("IIViewer_zh_TW.qm");
+        }
         const QString qmResourcePath = QString(":/i18n/%1").arg(qmFileName);
         const QString qmRelativePath = QString("translations/%1").arg(qmFileName);
         QString translateFilePath;

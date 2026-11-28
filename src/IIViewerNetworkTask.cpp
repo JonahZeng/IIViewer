@@ -15,7 +15,7 @@
 
 namespace
 {
-constexpr qint64 SECONDS_PER_DAY = 24 * 60 * 60;
+constexpr qint64 SECONDS_PER_DAY = qint64(24) * 60 * 60;
 constexpr qint64 UPDATE_CHECK_INTERVAL_DAYS = 7; // 自动检查更新的间隔（天）
 }
 
@@ -93,8 +93,13 @@ bool IIViewer::isRemoteUrl(const QString &sulr)
     return sulr.startsWith("http://", Qt::CaseInsensitive) || sulr.startsWith("https://", Qt::CaseInsensitive);
 }
 
-void IIViewer::onOpenUrlAction()
+void IIViewer::openUrlDialog(int pane)
 {
+    if (pane != LEFT_IMG_WIDGET && pane != RIGHT_IMG_WIDGET)
+    {
+        return;
+    }
+
     bool ok = false;
     const QString text = QInputDialog::getText(this, tr("open image from url"),
         tr("Image URL:"), QLineEdit::Normal, QString(), &ok);
@@ -111,14 +116,7 @@ void IIViewer::onOpenUrlAction()
         return;
     }
 
-    if (sender() == static_cast<QObject *>(ui.openUrlRightAction))
-    {
-        loadNetworkImage(url, RIGHT_IMG_WIDGET);
-    }
-    else
-    {
-        loadNetworkImage(url, LEFT_IMG_WIDGET);
-    }
+    loadNetworkImage(url, pane);
 }
 
 void IIViewer::loadNetworkImage(const QUrl &url, int scrollArea)
@@ -203,32 +201,12 @@ void IIViewer::loadNetworkImage(const QUrl &url, int scrollArea)
                 return;
             }
 
-            const int other = (scrollArea == LEFT_IMG_WIDGET) ? RIGHT_IMG_WIDGET : LEFT_IMG_WIDGET;
-            if (!openedFile.at(other).isEmpty() && image.size() != originSize.at(other))
+            const QString urlStr = url.toString(); // 标题栏显示 URL
+            if (!commitLoadedImage(scrollArea, urlStr, image.size(), false,
+                                   [&image](ImageWidget *widget) { widget->setPixmap(image); },
+                                   false))
             {
-                QMessageBox::warning(this, tr("warning"), tr("image0 size != image1 size"),
-                    QMessageBox::StandardButton::Ok);
                 return;
-            }
-
-            const QString urlStr = url.toString();
-            if (scrollArea == LEFT_IMG_WIDGET)
-            {
-                onCloseLeftFileAction();
-                openedFile.at(0) = urlStr; // 标题栏显示 URL
-                originSize.at(0) = image.size();
-                ui.imageLabel.at(LEFT_IMG_WIDGET)->imgName = &openedFile.at(0);
-                ui.imageLabel.at(LEFT_IMG_WIDGET)->setPixmap(image);
-                loadFilePostProcessLayoutAndScrollValue(LEFT_IMG_WIDGET);
-            }
-            else
-            {
-                onCloseRightFileAction();
-                openedFile.at(1) = urlStr;
-                originSize.at(1) = image.size();
-                ui.imageLabel.at(RIGHT_IMG_WIDGET)->imgName = &openedFile.at(1);
-                ui.imageLabel.at(RIGHT_IMG_WIDGET)->setPixmap(image);
-                loadFilePostProcessLayoutAndScrollValue(RIGHT_IMG_WIDGET);
             }
 
             masterScrollarea = ui.scrollArea.at(scrollArea);

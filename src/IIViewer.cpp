@@ -58,7 +58,7 @@ static void applyColorScheme(IIVOptionDialog::ColorScheme scheme)
     if (scheme == IIVOptionDialog::ColorScheme::DARK && !styleSupportsScheme)
     {
         const QStringList styleKeys = QStyleFactory::keys();
-        const int windows11Idx = styleKeys.indexOf(QLatin1String("windows11"), Qt::CaseInsensitive);
+        const int windows11Idx = static_cast<int>(styleKeys.indexOf(QLatin1String("windows11"), Qt::CaseInsensitive));
         QApplication::setStyle(windows11Idx >= 0 ? styleKeys.at(windows11Idx) : styleKeys.first());
     }
     qApp->styleHints()->setColorScheme(scheme == IIVOptionDialog::ColorScheme::DARK
@@ -74,7 +74,7 @@ namespace
 constexpr int baseToolBarHeight = 34;
 constexpr int baseToolBarIconSize = 24;
 
-static void refreshWidgetFont(QWidget *widget, const QFont &font)
+void refreshWidgetFont(QWidget *widget, const QFont &font)
 {
     if (widget == nullptr)
     {
@@ -137,7 +137,7 @@ IIViewer::IIViewer(QString& needOpenFilePath, QWidget *parent) // NOLINT(readabi
     if(QStyleFactory::keys().contains(settings.theme))
     {
         QApplication::setStyle(settings.theme);
-        theme_idx = QStyleFactory::keys().indexOf(settings.theme);
+        theme_idx = static_cast<int>(QStyleFactory::keys().indexOf(settings.theme));
     }
     // Apply the color scheme after the style: switching style resets the
     // palette, and dark mode may itself force a scheme-capable style.
@@ -193,18 +193,18 @@ IIViewer::IIViewer(QString& needOpenFilePath, QWidget *parent) // NOLINT(readabi
         ui.themes.at(t_idx)->setChecked(t_idx == theme_idx);
     }
 
-    connect(ui.openFileLeftAction, &QAction::triggered, this, &IIViewer::onOpenFileAction);
-    connect(ui.openFileRightAction, &QAction::triggered, this, &IIViewer::onOpenFileAction);
-    connect(ui.openUrlLeftAction, &QAction::triggered, this, &IIViewer::onOpenUrlAction);
-    connect(ui.openUrlRightAction, &QAction::triggered, this, &IIViewer::onOpenUrlAction);
-    connect(ui.reloadFileLeftAction, &QAction::triggered, this, &IIViewer::onReloadFileAction);
-    connect(ui.reloadFileRightAction, &QAction::triggered, this, &IIViewer::onReloadFileAction);
+    connect(ui.openFileLeftAction, &QAction::triggered, this, [this]() { openFileDialog(LEFT_IMG_WIDGET); });
+    connect(ui.openFileRightAction, &QAction::triggered, this, [this]() { openFileDialog(RIGHT_IMG_WIDGET); });
+    connect(ui.openUrlLeftAction, &QAction::triggered, this, [this]() { openUrlDialog(LEFT_IMG_WIDGET); });
+    connect(ui.openUrlRightAction, &QAction::triggered, this, [this]() { openUrlDialog(RIGHT_IMG_WIDGET); });
+    connect(ui.reloadFileLeftAction, &QAction::triggered, this, [this]() { reloadPane(LEFT_IMG_WIDGET); });
+    connect(ui.reloadFileRightAction, &QAction::triggered, this, [this]() { reloadPane(RIGHT_IMG_WIDGET); });
     connect(ui.exchangeAreaPreviewBtn, &QPushButton::pressed, this, &IIViewer::exchangeRight2LeftImg);
     connect(ui.exchangeAreaPreviewBtn, &QPushButton::released, this, &IIViewer::restoreLeftImg);
     connect(ui.imageInfoBtn, &QPushButton::clicked, this, &IIViewer::showImageInfo);
     connect(ui.imageDiffInfoBtn, &QPushButton::clicked, this, &IIViewer::showImageDiffReport);
-    connect(ui.closeLeftAction, &QAction::triggered, this, &IIViewer::onCloseLeftFileAction);
-    connect(ui.closeRightAction, &QAction::triggered, this, &IIViewer::onCloseRightFileAction);
+    connect(ui.closeLeftAction, &QAction::triggered, this, [this]() { closeFile(LEFT_IMG_WIDGET); });
+    connect(ui.closeRightAction, &QAction::triggered, this, [this]() { closeFile(RIGHT_IMG_WIDGET); });
     connect(ui.exitAction, &QAction::triggered, this, [this]()
             { this->close(); });
     // connect(ui.aboutQtAction, &QAction::triggered, []()
@@ -218,58 +218,68 @@ IIViewer::IIViewer(QString& needOpenFilePath, QWidget *parent) // NOLINT(readabi
 
     connect(ui.penColorSetBtn, &QPushButton::clicked, this, &IIViewer::selectPenPaintColor);
     connect(ui.penWidthSbox, QOverload<int>::of(&QSpinBox::valueChanged), this, &IIViewer::setPenWidth);
-    for (auto &theme : ui.themes)
+    for (int i = 0; i < ui.themes.size(); ++i)
     {
-        connect(theme, &QAction::triggered, this, &IIViewer::setTheme);
+        connect(ui.themes.at(i), &QAction::triggered, this, [this, i]() { setTheme(i); });
     }
 
     connect(ui.useMoveToolAction, &QAction::triggered, this, &IIViewer::onUseMoveAction);
     connect(ui.useRoiToolAction, &QAction::triggered, this, &IIViewer::onUseRoiAction);
     connect(ui.sysOptionAction, &QAction::triggered, this, &IIViewer::onSysOptionAction);
-    connect(ui.workAreaSingleModeAction, &QAction::triggered, this, &IIViewer::onSingleImgModeAction);
-    connect(ui.workAreaDoubleModeAction, &QAction::triggered, this, &IIViewer::onDoubleImgModeAction);
+    connect(ui.workAreaSingleModeAction, &QAction::triggered, this, [this](bool checked) { applyWorkAreaMode(!checked); });
+    connect(ui.workAreaDoubleModeAction, &QAction::triggered, this, [this](bool checked) { applyWorkAreaMode(checked); });
 
-    connect(ui.paintOk0, &QPushButton::clicked, this, &IIViewer::handleInputPaintPos0);
-    connect(ui.paintOk1, &QPushButton::clicked, this, &IIViewer::handleInputPaintPos1);
-    connect(ui.syncRight, &QPushButton::clicked, this, &IIViewer::syncRightPos);
-    connect(ui.syncLeft, &QPushButton::clicked, this, &IIViewer::syncLeftPos);
+    connect(ui.syncRight, &QPushButton::clicked, this, [this]() { syncRoiEdits(LEFT_IMG_WIDGET, RIGHT_IMG_WIDGET); });
+    connect(ui.syncLeft, &QPushButton::clicked, this, [this]() { syncRoiEdits(RIGHT_IMG_WIDGET, LEFT_IMG_WIDGET); });
     connect(ui.clearPaintBtn, &QPushButton::clicked, this, &IIViewer::clearPaint);
 
-    // connect(ui.plot_rgb_contourf_line, &QPushButton::clicked, this, &IIViewer::plotRgbContourf);
-    // connect(ui.plot_rgb_hist, &QPushButton::clicked, this, &IIViewer::plotRgbHist);
-    connect(ui.imageLabel.at(LEFT_IMG_WIDGET), &ImageWidget::inform_real_Pos, this, &IIViewer::flushPaintPosEdit0);
-    connect(ui.imageLabel.at(RIGHT_IMG_WIDGET), &ImageWidget::inform_real_Pos, this, &IIViewer::flushPaintPosEdit1);
-    connect(ui.imageLabel.at(LEFT_IMG_WIDGET), &ImageWidget::inform_drag_img, this, &IIViewer::handleRightMouseBtnDrag0);
-    connect(ui.imageLabel.at(RIGHT_IMG_WIDGET), &ImageWidget::inform_drag_img, this, &IIViewer::handleRightMouseBtnDrag1);
-    connect(ui.imageLabel.at(LEFT_IMG_WIDGET), &ImageWidget::inform_zoom_in, this, &IIViewer::zoomIn1);
-    connect(ui.imageLabel.at(LEFT_IMG_WIDGET), &ImageWidget::inform_zoom_out, this, &IIViewer::zoomOut1);
-    connect(ui.imageLabel.at(RIGHT_IMG_WIDGET), &ImageWidget::inform_zoom_in, this, &IIViewer::zoomIn0);
-    connect(ui.imageLabel.at(RIGHT_IMG_WIDGET), &ImageWidget::inform_zoom_out, this, &IIViewer::zoomOut0);
-    connect(ui.imageLabel.at(LEFT_IMG_WIDGET), &ImageWidget::inform_change_master, this, [this]()
-        {
-            this->masterScrollarea = this->ui.scrollArea.at(LEFT_IMG_WIDGET);
-        });
-    connect(ui.imageLabel.at(RIGHT_IMG_WIDGET), &ImageWidget::inform_change_master, this, [this]()
-        {
-            this->masterScrollarea = this->ui.scrollArea.at(RIGHT_IMG_WIDGET);
-        });
-    connect(ui.imageLabel.at(LEFT_IMG_WIDGET), &ImageWidget::inform_open_file_selector, this, &IIViewer::onOpenFileAction);
-    connect(ui.imageLabel.at(RIGHT_IMG_WIDGET), &ImageWidget::inform_open_file_selector, this, &IIViewer::onOpenFileAction);
+    // 统一绑定左右视图的 ROI、缩放、拖拽、滚动条与快捷打开信号
+    for (const int pane : {LEFT_IMG_WIDGET, RIGHT_IMG_WIDGET})
+    {
+        const int otherPane = (pane == LEFT_IMG_WIDGET) ? RIGHT_IMG_WIDGET : LEFT_IMG_WIDGET;
+        ImageWidget *label = ui.imageLabel.at(pane);
+        QScrollArea *scroll = ui.scrollArea.at(pane);
 
-    connect(ui.scrollArea.at(LEFT_IMG_WIDGET)->horizontalScrollBar(), &QScrollBar::valueChanged, this, &IIViewer::syncScrollArea1_horScBarVal);
-    connect(ui.scrollArea.at(LEFT_IMG_WIDGET)->verticalScrollBar(), &QScrollBar::valueChanged, this, &IIViewer::syncScrollArea1_verScBarVal);
-    connect(ui.scrollArea.at(LEFT_IMG_WIDGET)->horizontalScrollBar(), &QScrollBar::sliderPressed, this, &IIViewer::setScrollArea0Master);
-    connect(ui.scrollArea.at(LEFT_IMG_WIDGET)->verticalScrollBar(), &QScrollBar::sliderPressed, this, &IIViewer::setScrollArea0Master);
-    connect(ui.scrollArea.at(RIGHT_IMG_WIDGET)->horizontalScrollBar(), &QScrollBar::valueChanged, this, &IIViewer::syncScrollArea0_horScBarVal);
-    connect(ui.scrollArea.at(RIGHT_IMG_WIDGET)->horizontalScrollBar(), &QScrollBar::valueChanged, this, &IIViewer::syncScrollArea0_horScBarVal);
-    connect(ui.scrollArea.at(RIGHT_IMG_WIDGET)->verticalScrollBar(), &QScrollBar::valueChanged, this, &IIViewer::syncScrollArea0_verScBarVal);
-    connect(ui.scrollArea.at(RIGHT_IMG_WIDGET)->horizontalScrollBar(), &QScrollBar::sliderPressed, this, &IIViewer::setScrollArea1Master);
-    connect(ui.scrollArea.at(RIGHT_IMG_WIDGET)->verticalScrollBar(), &QScrollBar::sliderPressed, this, &IIViewer::setScrollArea1Master);
-    connect(ui.imageLabel.at(LEFT_IMG_WIDGET), &ImageWidget::inform_plot_contourf, this, &IIViewer::plotContourf);
-    connect(ui.imageLabel.at(RIGHT_IMG_WIDGET), &ImageWidget::inform_plot_contourf, this, &IIViewer::plotContourf);
+        connect(ui.roiEdits.at(pane).applyBtn, &QPushButton::clicked, this, [this, pane]() {
+            handleInputPaintPos(pane);
+        });
+        connect(label, &ImageWidget::inform_real_Pos, this, [this, pane](QPointF startPt, QPointF endPt) {
+            flushPaintPosEdit(pane, startPt, endPt);
+        });
+        connect(label, &ImageWidget::inform_drag_img, this, [this, pane](QPoint startPt, QPoint endPt) {
+            handleRightMouseBtnDrag(pane, startPt, endPt);
+        });
+        connect(label, &ImageWidget::inform_zoom_in, this, [this, otherPane](int zoomIdx) {
+            syncZoom(otherPane, zoomIdx, true);
+        });
+        connect(label, &ImageWidget::inform_zoom_out, this, [this, otherPane](int zoomIdx) {
+            syncZoom(otherPane, zoomIdx, false);
+        });
+        connect(label, &ImageWidget::inform_change_master, this, [this, pane]() {
+            masterScrollarea = ui.scrollArea.at(pane);
+        });
+        connect(label, &ImageWidget::inform_open_file_selector, this, [this, pane]() {
+            openFileDialog(pane);
+        });
+        connect(label, &ImageWidget::inform_plot_contourf, this, [this, pane]() {
+            plotContourf(pane);
+        });
+        connect(scroll->horizontalScrollBar(), &QScrollBar::valueChanged, this, [this, pane](int value) {
+            syncScrollBar(pane, Qt::Horizontal, value);
+        });
+        connect(scroll->verticalScrollBar(), &QScrollBar::valueChanged, this, [this, pane](int value) {
+            syncScrollBar(pane, Qt::Vertical, value);
+        });
+        connect(scroll->horizontalScrollBar(), &QScrollBar::sliderPressed, this, [this, pane]() {
+            masterScrollarea = ui.scrollArea.at(pane);
+        });
+        connect(scroll->verticalScrollBar(), &QScrollBar::sliderPressed, this, [this, pane]() {
+            masterScrollarea = ui.scrollArea.at(pane);
+        });
+    }
 
-    connect(ui.dataAnalyseAction, &QAction::toggled, this, &IIViewer::toggleDataAnalyseDockWgt);
-    connect(ui.playListAction, &QAction::toggled, this, &IIViewer::togglePlayListDockWgt);
+    connect(ui.dataAnalyseAction, &QAction::toggled, this, [this](bool checked) { toggleDockWidget(ui.dataAnalyseDockWgt, checked); });
+    connect(ui.playListAction, &QAction::toggled, this, [this](bool checked) { toggleDockWidget(ui.playListDockWgt, checked); });
 
     // Connect file history table hover event to show tooltip with file path
     connect(ui.fileHistoryTable, &QTableWidget::cellEntered, this, [this](int row, int column) {
@@ -312,16 +322,7 @@ IIViewer::IIViewer(QString& needOpenFilePath, QWidget *parent) // NOLINT(readabi
         ui.titleBar->updateMaximizeButton(isMaximized());
     }
 
-    if(settings.workAreaDoubleImgMode)
-    {
-        ui.workAreaDoubleModeAction->setChecked(true);
-        onDoubleImgModeAction(true);
-    }
-    else
-    {
-        ui.workAreaSingleModeAction->setChecked(true);
-        onSingleImgModeAction(true);
-    }
+    applyWorkAreaMode(settings.workAreaDoubleImgMode);
 
     if(needOpenFilePath.length() > 0)
     {
@@ -412,30 +413,37 @@ void IIViewer::ensureWindowHandleConnections()
     windowHandleConnectionsInitialized = true;
 }
 
+void IIViewer::resetEmptyContainerSize(int pane, bool requireVisible)
+{
+    if (pane != LEFT_IMG_WIDGET && pane != RIGHT_IMG_WIDGET)
+    {
+        return;
+    }
+    if (ui.imageLabel.at(pane)->pixMap != nullptr)
+    {
+        return;
+    }
+    if (requireVisible && !ui.scrollArea.at(pane)->isVisible())
+    {
+        return;
+    }
+
+    const int scrollWidth = ui.scrollArea.at(pane)->geometry().width();
+    const int scrollHeight = ui.scrollArea.at(pane)->geometry().height();
+    const int scrollBarWidth = ui.scrollArea.at(pane)->verticalScrollBar()->width();
+    const int scrollBarHeight = ui.scrollArea.at(pane)->horizontalScrollBar()->height();
+    ui.imageLabelContianer.at(pane)->resize(scrollWidth - scrollBarWidth, scrollHeight - scrollBarHeight);
+    ui.imageLabelContianer.at(pane)->layout()->setContentsMargins(0, 0, 0, 0);
+}
+
 void IIViewer::showEvent(QShowEvent *event)
 {
     initNativeFrame();
 
     ensureWindowHandleConnections();
 
-    if (ui.imageLabel.at(LEFT_IMG_WIDGET)->pixMap == nullptr)
-    {
-        const int scrollWidth = ui.scrollArea.at(LEFT_IMG_WIDGET)->geometry().width();
-        const int scrollHeight = ui.scrollArea.at(LEFT_IMG_WIDGET)->geometry().height();
-        const int scrollBarWidth = ui.scrollArea.at(LEFT_IMG_WIDGET)->verticalScrollBar()->width();
-        const int scrollBarHeight = ui.scrollArea.at(LEFT_IMG_WIDGET)->horizontalScrollBar()->height();
-        ui.imageLabelContianer.at(LEFT_IMG_WIDGET)->resize(scrollWidth - scrollBarWidth, scrollHeight - scrollBarHeight);
-        ui.imageLabelContianer.at(LEFT_IMG_WIDGET)->layout()->setContentsMargins(0, 0, 0, 0);
-    }
-    if (ui.imageLabel.at(RIGHT_IMG_WIDGET)->pixMap == nullptr)
-    {
-        const int scrollWidth = ui.scrollArea.at(RIGHT_IMG_WIDGET)->geometry().width();
-        const int scrollHeight = ui.scrollArea.at(RIGHT_IMG_WIDGET)->geometry().height();
-        const int scrollBarWidth = ui.scrollArea.at(RIGHT_IMG_WIDGET)->verticalScrollBar()->width();
-        const int scrollBarHeight = ui.scrollArea.at(RIGHT_IMG_WIDGET)->horizontalScrollBar()->height();
-        ui.imageLabelContianer.at(RIGHT_IMG_WIDGET)->resize(scrollWidth - scrollBarWidth, scrollHeight - scrollBarHeight);
-        ui.imageLabelContianer.at(RIGHT_IMG_WIDGET)->layout()->setContentsMargins(0, 0, 0, 0);
-    }
+    resetEmptyContainerSize(LEFT_IMG_WIDGET);
+    resetEmptyContainerSize(RIGHT_IMG_WIDGET);
 
     QScreen* screen = window()->windowHandle()->screen(); 
     if (screen == nullptr) 
@@ -491,192 +499,57 @@ void IIViewer::onUseMoveAction(bool check)
     }
 }
 
-void IIViewer::onSingleImgModeAction(bool check) // NOLINT(readability-function-cognitive-complexity)
+void IIViewer::applyWorkAreaMode(bool doubleMode)
 {
-    ui.workAreaDoubleModeAction->setChecked(!check);
-    settings.workAreaDoubleImgMode = !check;
-    if(settings.workAreaDoubleImgMode)
+    ui.workAreaSingleModeAction->setChecked(!doubleMode);
+    ui.workAreaDoubleModeAction->setChecked(doubleMode);
+    settings.workAreaDoubleImgMode = doubleMode;
+
+    ui.scrollArea.at(RIGHT_IMG_WIDGET)->setVisible(doubleMode);
+    ui.scrollAreaCenterFrame->setVisible(doubleMode);
+    ui.openFileRightAction->setEnabled(doubleMode);
+    ui.openUrlRightAction->setEnabled(doubleMode);
+    ui.reloadFileRightAction->setEnabled(doubleMode);
+    ui.closeRightAction->setEnabled(doubleMode);
+
+    ui.syncLeft->setEnabled(doubleMode);
+    ui.syncRight->setEnabled(doubleMode);
+    ui.roiEdits.at(RIGHT_IMG_WIDGET).setEnabled(doubleMode);
+
+    for (int i = 0; i < ui.fileHistoryTable->rowCount(); ++i)
     {
-        ui.scrollArea.at(1)->show();
-        ui.scrollAreaCenterFrame->show();
-        ui.openFileRightAction->setEnabled(true);
-        ui.openUrlRightAction->setEnabled(true);
-        ui.reloadFileRightAction->setEnabled(true);
-        ui.closeRightAction->setEnabled(true);
-
-        ui.syncLeft->setEnabled(true);
-        ui.syncRight->setEnabled(true);
-
-        ui.start_x_edit1->setEnabled(true);
-        ui.start_y_edit1->setEnabled(true);
-        ui.end_x_edit1->setEnabled(true);
-        ui.end_y_edit1->setEnabled(true);
-        ui.paintOk1->setEnabled(true);
-
-        for (int i = 0; i < ui.fileHistoryTable->rowCount(); ++i)
+        auto *wgt = qobject_cast<QWidget *>(ui.fileHistoryTable->cellWidget(i, 1));
+        if (wgt != nullptr)
         {
-            auto* wgt = qobject_cast<QWidget*>(ui.fileHistoryTable->cellWidget(i, 1));
-            if (wgt != nullptr)
+            for (const auto &childObj : wgt->children())
             {
-                for(const auto& childObj : wgt->children())
+                auto *btn = qobject_cast<QPushButton *>(childObj);
+                if (btn != nullptr && btn->text() == "R")
                 {
-                    auto* btn = qobject_cast<QPushButton*>(childObj);
-                    if(btn != nullptr && btn->text() == "R")
-                    {
-                        btn->setEnabled(true);
-                    }
-                }   
+                    btn->setEnabled(doubleMode);
+                }
             }
         }
     }
-    else
-    {
-        ui.scrollArea.at(1)->hide();
-        ui.scrollAreaCenterFrame->hide();
-        ui.openFileRightAction->setEnabled(false);
-        ui.openUrlRightAction->setEnabled(false);
-        ui.reloadFileRightAction->setEnabled(false);
-        ui.closeRightAction->setEnabled(false);
 
-        ui.syncLeft->setEnabled(false);
-        ui.syncRight->setEnabled(false);
-
-        ui.start_x_edit1->setEnabled(false);
-        ui.start_y_edit1->setEnabled(false);
-        ui.end_x_edit1->setEnabled(false);
-        ui.end_y_edit1->setEnabled(false);
-        ui.paintOk1->setEnabled(false);
-
-        for (int i = 0; i < ui.fileHistoryTable->rowCount(); ++i)
-        {
-            auto* wgt = qobject_cast<QWidget*>(ui.fileHistoryTable->cellWidget(i, 1));
-            if (wgt != nullptr)
-            {
-                for(const auto& childObj : wgt->children())
-                {
-                    auto* btn = qobject_cast<QPushButton*>(childObj);
-                    if(btn != nullptr && btn->text() == "R")
-                    {
-                        btn->setEnabled(false);
-                    }
-                }   
-            }
-        }
-    }
     // activate() redistributes space among visible children (triggers
-    // QResizeEvent → layoutChildren() on scroll areas). It does not
+    // QResizeEvent -> layoutChildren() on scroll areas). It does not
     // trigger a mainWidget resize, so eventFilter won't run. Resize
     // empty containers manually to match the new viewport sizes.
     ui.mainWidget->layout()->activate();
-    for (int i = 0; i < 2; ++i) {
-        if (ui.imageLabel.at(i)->pixMap == nullptr && ui.scrollArea.at(i)->isVisible()) {
-            const int sw = ui.scrollArea.at(i)->width();
-            const int sh = ui.scrollArea.at(i)->height();
-            const int sbw = ui.scrollArea.at(i)->verticalScrollBar()->width();
-            const int sbh = ui.scrollArea.at(i)->horizontalScrollBar()->height();
-            ui.imageLabelContianer.at(i)->resize(sw - sbw, sh - sbh);
-            ui.imageLabelContianer.at(i)->layout()->setContentsMargins(0, 0, 0, 0);
-        }
-    }
-    ui.mainWidget->updateGeometry();
-}
-
-void IIViewer::onDoubleImgModeAction(bool check) // NOLINT(readability-function-cognitive-complexity)
-{
-    ui.workAreaSingleModeAction->setChecked(!check);
-    settings.workAreaDoubleImgMode = check;
-    if(settings.workAreaDoubleImgMode)
-    {
-        ui.scrollArea.at(1)->show();
-        ui.scrollAreaCenterFrame->show();
-        ui.openFileRightAction->setEnabled(true);
-        ui.openUrlRightAction->setEnabled(true);
-        ui.reloadFileRightAction->setEnabled(true);
-        ui.closeRightAction->setEnabled(true);
-
-        ui.syncLeft->setEnabled(true);
-        ui.syncRight->setEnabled(true);
-
-        ui.start_x_edit1->setEnabled(true);
-        ui.start_y_edit1->setEnabled(true);
-        ui.end_x_edit1->setEnabled(true);
-        ui.end_y_edit1->setEnabled(true);
-        ui.paintOk1->setEnabled(true);
-
-        for (int i = 0; i < ui.fileHistoryTable->rowCount(); ++i)
-        {
-            auto* wgt = qobject_cast<QWidget*>(ui.fileHistoryTable->cellWidget(i, 1));
-            if (wgt != nullptr)
-            {
-                for(const auto& childObj : wgt->children())
-                {
-                    auto* btn = qobject_cast<QPushButton*>(childObj);
-                    if(btn != nullptr && btn->text() == "R")
-                    {
-                        btn->setEnabled(true);
-                    }
-                }   
-            }
-        }
-    }
-    else
-    {
-        ui.scrollArea.at(1)->hide();
-        ui.scrollAreaCenterFrame->hide();
-        ui.openFileRightAction->setEnabled(false);
-        ui.openUrlRightAction->setEnabled(false);
-        ui.reloadFileRightAction->setEnabled(false);
-        ui.closeRightAction->setEnabled(false);
-
-        ui.syncLeft->setEnabled(false);
-        ui.syncRight->setEnabled(false);
-
-        ui.start_x_edit1->setEnabled(false);
-        ui.start_y_edit1->setEnabled(false);
-        ui.end_x_edit1->setEnabled(false);
-        ui.end_y_edit1->setEnabled(false);
-        ui.paintOk1->setEnabled(false);
-
-        for (int i = 0; i < ui.fileHistoryTable->rowCount(); ++i)
-        {
-            auto* wgt = qobject_cast<QWidget*>(ui.fileHistoryTable->cellWidget(i, 1));
-            if (wgt != nullptr)
-            {
-                for(const auto& childObj : wgt->children())
-                {
-                    auto* btn = qobject_cast<QPushButton*>(childObj);
-                    if(btn != nullptr && btn->text() == "R")
-                    {
-                        btn->setEnabled(false);
-                    }
-                }   
-            }
-        }
-    }
-    ui.mainWidget->layout()->activate();
-    for (int i = 0; i < 2; ++i) {
-        if (ui.imageLabel.at(i)->pixMap == nullptr && ui.scrollArea.at(i)->isVisible()) {
-            const int sw = ui.scrollArea.at(i)->width();
-            const int sh = ui.scrollArea.at(i)->height();
-            const int sbw = ui.scrollArea.at(i)->verticalScrollBar()->width();
-            const int sbh = ui.scrollArea.at(i)->horizontalScrollBar()->height();
-            ui.imageLabelContianer.at(i)->resize(sw - sbw, sh - sbh);
-            ui.imageLabelContianer.at(i)->layout()->setContentsMargins(0, 0, 0, 0);
-        }
-    }
+    resetEmptyContainerSize(LEFT_IMG_WIDGET, true);
+    resetEmptyContainerSize(RIGHT_IMG_WIDGET, true);
     ui.mainWidget->updateGeometry();
 
-    if(check && ui.imageLabel.at(RIGHT_IMG_WIDGET)->pixMap != nullptr && ui.imageLabel.at(LEFT_IMG_WIDGET)->pixMap != nullptr)
+    if (doubleMode && ui.imageLabel.at(RIGHT_IMG_WIDGET)->pixMap != nullptr && ui.imageLabel.at(LEFT_IMG_WIDGET)->pixMap != nullptr)
     {
-        if(ui.scrollArea.at(RIGHT_IMG_WIDGET)->horizontalScrollBar() != nullptr)
+        if (ui.scrollArea.at(RIGHT_IMG_WIDGET)->horizontalScrollBar() != nullptr)
         {
-            const int hval = ui.scrollArea.at(RIGHT_IMG_WIDGET)->horizontalScrollBar()->value();
-            syncScrollArea0_horScBarVal(hval);
+            syncScrollBar(RIGHT_IMG_WIDGET, Qt::Horizontal, ui.scrollArea.at(RIGHT_IMG_WIDGET)->horizontalScrollBar()->value());
         }
-        if(ui.scrollArea.at(RIGHT_IMG_WIDGET)->verticalScrollBar() != nullptr)
+        if (ui.scrollArea.at(RIGHT_IMG_WIDGET)->verticalScrollBar() != nullptr)
         {
-            const int vval = ui.scrollArea.at(RIGHT_IMG_WIDGET)->verticalScrollBar()->value();
-            syncScrollArea0_verScBarVal(vval);
+            syncScrollBar(RIGHT_IMG_WIDGET, Qt::Vertical, ui.scrollArea.at(RIGHT_IMG_WIDGET)->verticalScrollBar()->value());
         }
     }
 }
@@ -734,57 +607,39 @@ void IIViewer::onSysOptionAction(bool check)
 
 void IIViewer::openedFileChanged(const QString &filePath)
 {
-    if(filePath == openedFile.at(LEFT_IMG_WIDGET))
+    bool matched = false;
+    for (const int pane : {LEFT_IMG_WIDGET, RIGHT_IMG_WIDGET})
     {
-        const QDateTime curNotiyTime = QDateTime::currentDateTime();
-        if(filePath == lastFileWatcherNotifyPath.at(0) && (lastFileWatcherNotifyTime.at(0).msecsTo(curNotiyTime) < 100 || lastFileWatcherNotifyIsWaitProcess.at(0))) // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
+        if (filePath != openedFile.at(pane))
         {
-            return;
+            continue;
+        }
+        matched = true;
+
+        const QDateTime curNotifyTime = QDateTime::currentDateTime();
+        if (filePath == lastFileWatcherNotifyPath.at(pane) &&
+            (lastFileWatcherNotifyTime.at(pane).msecsTo(curNotifyTime) < 100 || lastFileWatcherNotifyIsWaitProcess.at(pane))) // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
+        {
+            continue;
         }
 
-        lastFileWatcherNotifyPath.at(0) = filePath;
-        lastFileWatcherNotifyTime.at(0) = curNotiyTime;
+        lastFileWatcherNotifyPath.at(pane) = filePath;
+        lastFileWatcherNotifyTime.at(pane) = curNotifyTime;
 
-        auto curModifiedTime = QFileInfo(filePath).lastModified();
-        if (curModifiedTime > openedFileLastModifiedTime.at(LEFT_IMG_WIDGET))
+        const QDateTime curModifiedTime = QFileInfo(filePath).lastModified();
+        if (curModifiedTime > openedFileLastModifiedTime.at(pane))
         {
-            lastFileWatcherNotifyIsWaitProcess.at(0) = true;
-            auto resp = QMessageBox::information(this, tr("file changed"), filePath + tr(" has been changed, reload it?"), QMessageBox::StandardButton::Ok, QMessageBox::StandardButton::No);
+            lastFileWatcherNotifyIsWaitProcess.at(pane) = true;
+            const auto resp = QMessageBox::information(this, tr("file changed"), filePath + tr(" has been changed, reload it?"), QMessageBox::StandardButton::Ok, QMessageBox::StandardButton::No);
             if (resp == QMessageBox::StandardButton::Ok)
             {
-                reLoadFile(LEFT_IMG_WIDGET);
-                masterScrollarea = ui.scrollArea.at(LEFT_IMG_WIDGET);
-                openedFileLastModifiedTime.at(LEFT_IMG_WIDGET) = curModifiedTime;
+                reloadPane(pane);
             }
-            lastFileWatcherNotifyIsWaitProcess.at(0) = false;
+            lastFileWatcherNotifyIsWaitProcess.at(pane) = false;
         }
     }
-    else if(filePath == openedFile.at(RIGHT_IMG_WIDGET))
-    {
-        const QDateTime curNotiyTime = QDateTime::currentDateTime();
-        if(filePath == lastFileWatcherNotifyPath.at(1) && (lastFileWatcherNotifyTime.at(1).msecsTo(curNotiyTime) < 100 || lastFileWatcherNotifyIsWaitProcess.at(1))) // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-        {
-            return;
-        }
 
-        lastFileWatcherNotifyPath.at(1) = filePath;
-        lastFileWatcherNotifyTime.at(1) = curNotiyTime;
-
-        auto curModifiedTime = QFileInfo(filePath).lastModified();
-        if (curModifiedTime > openedFileLastModifiedTime.at(RIGHT_IMG_WIDGET))
-        {
-            lastFileWatcherNotifyIsWaitProcess.at(1) = true;
-            auto resp = QMessageBox::information(this, tr("file changed"), filePath + tr(" has been changed, reload it?"), QMessageBox::StandardButton::Ok, QMessageBox::StandardButton::No);
-            if (resp == QMessageBox::StandardButton::Ok)
-            {
-                reLoadFile(RIGHT_IMG_WIDGET);
-                masterScrollarea = ui.scrollArea.at(RIGHT_IMG_WIDGET);
-                openedFileLastModifiedTime.at(RIGHT_IMG_WIDGET) = curModifiedTime;
-            }
-            lastFileWatcherNotifyIsWaitProcess.at(1) = false;
-        }
-    }
-    else
+    if (!matched)
     {
         openedFileWatcher.removePath(filePath);
     }
@@ -836,8 +691,8 @@ void IIViewer::closeEvent(QCloseEvent *event)
         settings.dataAnalyseDockVisible = ui.dataAnalyseAction->isChecked();
         settings.playListDockVisible = ui.playListAction->isChecked();
 
-        onCloseLeftFileAction();
-        onCloseRightFileAction();
+        closeFile(LEFT_IMG_WIDGET);
+        closeFile(RIGHT_IMG_WIDGET);
         QMainWindow::closeEvent(event);
         event->accept();
     }
@@ -877,143 +732,63 @@ void IIViewer::setTitle()
 
 void IIViewer::addFileToHistory(const QString &filePath)
 {
-    QFileInfo const fileInfo(filePath);
-    QString const fileName = fileInfo.fileName();
+    constexpr int maxHistoryEntries = 50;
+    const QString fileName = QFileInfo(filePath).fileName();
 
-    // Check if file already exists in history
-    bool fileExists = false;
-    int existingRow = -1;
+    // 若已存在则先移除，随后统一插到顶部
     for (int i = 0; i < ui.fileHistoryTable->rowCount(); ++i)
     {
-        QTableWidgetItem const *item = ui.fileHistoryTable->item(i, 0);
+        const QTableWidgetItem *item = ui.fileHistoryTable->item(i, 0);
         if (item != nullptr && item->data(Qt::UserRole).toString() == filePath)
         {
-            fileExists = true;
-            existingRow = i;
+            ui.fileHistoryTable->removeRow(i);
             break;
         }
     }
-    
-    if (fileExists)
+
+    ui.fileHistoryTable->insertRow(0);
+    auto *newItem = new QTableWidgetItem(fileName);
+    newItem->setData(Qt::UserRole, filePath);
+    ui.fileHistoryTable->setItem(0, 0, newItem);
+
+    auto *buttonWidget = new QWidget();
+    auto *buttonLayout = new QHBoxLayout(buttonWidget);
+    buttonLayout->setContentsMargins(2, 2, 2, 2);
+    buttonLayout->setSpacing(2);
+
+    auto *leftBtn = new QPushButton("L", buttonWidget);
+    leftBtn->setMaximumWidth(25); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
+    leftBtn->setToolTip(QCoreApplication::translate("mainWindow", "Open in left", nullptr));
+    connect(leftBtn, &QPushButton::clicked, this, [this, filePath]() {
+        openLocalFile(filePath, LEFT_IMG_WIDGET);
+    });
+
+    auto *rightBtn = new QPushButton("R", buttonWidget);
+    rightBtn->setMaximumWidth(25); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
+    rightBtn->setToolTip(QCoreApplication::translate("mainWindow", "Open in right", nullptr));
+    rightBtn->setEnabled(settings.workAreaDoubleImgMode);
+    connect(rightBtn, &QPushButton::clicked, this, [this, filePath]() {
+        openLocalFile(filePath, RIGHT_IMG_WIDGET);
+    });
+
+    buttonLayout->addStretch();
+    buttonLayout->addWidget(leftBtn);
+    buttonLayout->addWidget(rightBtn);
+    ui.fileHistoryTable->setCellWidget(0, 1, buttonWidget);
+
+    while (ui.fileHistoryTable->rowCount() > maxHistoryEntries)
     {
-        // Move existing file to top
-        ui.fileHistoryTable->insertRow(0);
-        QTableWidgetItem *newItem = new QTableWidgetItem(fileName);
-        newItem->setData(Qt::UserRole, filePath);
-        ui.fileHistoryTable->setItem(0, 0, newItem);
-
-        // Create button widget for second column
-        QWidget *buttonWidget = new QWidget();
-        QHBoxLayout *buttonLayout = new QHBoxLayout(buttonWidget);
-        buttonLayout->setContentsMargins(2, 2, 2, 2);
-        buttonLayout->setSpacing(2);
-        
-        QPushButton *leftBtn = new QPushButton("L", buttonWidget);
-        leftBtn->setMaximumWidth(25); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-        leftBtn->setToolTip(QCoreApplication::translate("mainWindow", "Open in left", nullptr));
-        connect(leftBtn, &QPushButton::clicked, this, [this, filePath]() {
-            QFileInfo const fileInfo(filePath);
-            if (fileInfo.isFile()) {
-                onCloseLeftFileAction();
-                loadFile(filePath, LEFT_IMG_WIDGET);
-                masterScrollarea = ui.scrollArea.at(LEFT_IMG_WIDGET);
-                openedFileWatcher.addPath(filePath);
-                openedFileLastModifiedTime.at(LEFT_IMG_WIDGET) = QFileInfo(filePath).lastModified();
-                setTitle();
-                emit updateExchangeBtnStatus();
-                emit updateZoomLabelStatus();
-            } });
-
-        QPushButton *rightBtn = new QPushButton("R", buttonWidget);
-        rightBtn->setMaximumWidth(25); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-        rightBtn->setToolTip(QCoreApplication::translate("mainWindow", "Open in right", nullptr));
-        connect(rightBtn, &QPushButton::clicked, this, [this, filePath]() {
-            QFileInfo const fileInfo(filePath);
-            if (fileInfo.isFile()) {
-                onCloseRightFileAction();
-                loadFile(filePath, RIGHT_IMG_WIDGET);
-                masterScrollarea = ui.scrollArea.at(RIGHT_IMG_WIDGET);
-                openedFileWatcher.addPath(filePath);
-                openedFileLastModifiedTime.at(RIGHT_IMG_WIDGET) = QFileInfo(filePath).lastModified();
-                setTitle();
-                emit updateExchangeBtnStatus();
-                emit updateZoomLabelStatus();
-            }
-        });
-        
-        buttonLayout->addStretch();
-        buttonLayout->addWidget(leftBtn);
-        buttonLayout->addWidget(rightBtn);
-        
-        ui.fileHistoryTable->setCellWidget(0, 1, buttonWidget);
-
-        ui.fileHistoryTable->removeRow(existingRow + 1);
-    }
-    else
-    {
-        // Add new file to top
-        ui.fileHistoryTable->insertRow(0);
-        QTableWidgetItem *newItem = new QTableWidgetItem(fileName);
-        newItem->setData(Qt::UserRole, filePath);
-        ui.fileHistoryTable->setItem(0, 0, newItem);
-    
-        // Create button widget for second column
-        QWidget *buttonWidget = new QWidget();
-        QHBoxLayout *buttonLayout = new QHBoxLayout(buttonWidget);
-        buttonLayout->setContentsMargins(2, 2, 2, 2);
-        buttonLayout->setSpacing(2);
-        
-        QPushButton *leftBtn = new QPushButton("L", buttonWidget);
-        leftBtn->setMaximumWidth(25); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-        leftBtn->setToolTip(QCoreApplication::translate("mainWindow", "Open in left", nullptr));
-        connect(leftBtn, &QPushButton::clicked, this, [this, filePath]() {
-            QFileInfo const fileInfo(filePath);
-            if (fileInfo.isFile()) {
-                onCloseLeftFileAction();
-                loadFile(filePath, LEFT_IMG_WIDGET);
-                masterScrollarea = ui.scrollArea.at(LEFT_IMG_WIDGET);
-                openedFileWatcher.addPath(filePath);
-                openedFileLastModifiedTime.at(LEFT_IMG_WIDGET) = QFileInfo(filePath).lastModified();
-                setTitle();
-                emit updateExchangeBtnStatus();
-                emit updateZoomLabelStatus();
-            }
-        });
-        
-        QPushButton *rightBtn = new QPushButton("R", buttonWidget);
-        rightBtn->setMaximumWidth(25); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-        rightBtn->setToolTip(QCoreApplication::translate("mainWindow", "Open in right", nullptr));
-        connect(rightBtn, &QPushButton::clicked, this, [this, filePath]() {
-            const QFileInfo fileInfo(filePath);
-            if (fileInfo.isFile()) {
-                onCloseRightFileAction();
-                loadFile(filePath, RIGHT_IMG_WIDGET);
-                masterScrollarea = ui.scrollArea.at(RIGHT_IMG_WIDGET);
-                openedFileWatcher.addPath(filePath);
-                openedFileLastModifiedTime.at(RIGHT_IMG_WIDGET) = QFileInfo(filePath).lastModified();
-                setTitle();
-                emit updateExchangeBtnStatus();
-                emit updateZoomLabelStatus();
-            }
-        });
-        
-        buttonLayout->addStretch();
-        buttonLayout->addWidget(leftBtn);
-        buttonLayout->addWidget(rightBtn);
-        
-        ui.fileHistoryTable->setCellWidget(0, 1, buttonWidget);
-       
-        // Remove oldest file if exceeds 50 entries
-        if (ui.fileHistoryTable->rowCount() > 50) // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-        {
-            ui.fileHistoryTable->removeRow(50); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-        }
+        ui.fileHistoryTable->removeRow(ui.fileHistoryTable->rowCount() - 1);
     }
 }
 
-void IIViewer::onOpenFileAction()
+void IIViewer::openFileDialog(int pane)
 {
-    // QString path = settings.workPath;
+    if (pane != LEFT_IMG_WIDGET && pane != RIGHT_IMG_WIDGET)
+    {
+        return;
+    }
+
     auto fileName = QFileDialog::getOpenFileName(this, tr("open images"), settings.workPath,
         "Images files(*.jpg *.JPG *.jpeg *.JPEG *.png *.PNG *.bmp *.BMP *.tif *.TIF *.tiff *.TIFF *.heic *.HEIC);;"
         "Raw files(*.raw *.RAW);;"
@@ -1029,28 +804,7 @@ void IIViewer::onOpenFileAction()
         return;
     }
 
-    const QFileInfo info(fileName);
-    settings.workPath = info.absolutePath();
-    if (sender() == static_cast<QObject *>(ui.openFileLeftAction) || sender() == static_cast<QObject*>(ui.imageLabel.at(LEFT_IMG_WIDGET)))
-    {
-        // onCloseLeftFileAction(); // 这里删除关闭文件监控
-        loadFile(fileName, LEFT_IMG_WIDGET);
-        masterScrollarea = ui.scrollArea.at(LEFT_IMG_WIDGET);
-        openedFileWatcher.addPath(fileName); // 添加新文件监控
-        openedFileLastModifiedTime.at(LEFT_IMG_WIDGET) = QFileInfo(fileName).lastModified(); // 记录新文件的修改时间
-    }
-    else if (sender() == static_cast<QObject *>(ui.openFileRightAction) || sender() == static_cast<QObject*>(ui.imageLabel.at(RIGHT_IMG_WIDGET)))
-    {
-        // onCloseRightFileAction();
-        loadFile(fileName, RIGHT_IMG_WIDGET);
-        masterScrollarea = ui.scrollArea.at(RIGHT_IMG_WIDGET);
-        openedFileWatcher.addPath(fileName); // 添加新文件监控
-        openedFileLastModifiedTime.at(RIGHT_IMG_WIDGET) = QFileInfo(fileName).lastModified(); // 记录新文件的修改时间
-    }
-    setTitle();
-
-    emit updateExchangeBtnStatus();
-    emit updateZoomLabelStatus();
+    openLocalFile(fileName, pane, true);
 }
 
 /**
@@ -1060,19 +814,9 @@ void IIViewer::onOpenFileAction()
  */
 void IIViewer::openGivenFileFromCmdArgv(QString& image)
 {
-    const QFileInfo info(image);
-    // qDebug() << info.suffix();
-    const QString suf = info.suffix().toLower();
-    if(suf == "jpg" || suf == "png" || suf == "bmp" || suf == "tif" || suf == "tiff" || suf == "raw" || suf == "yuv" || suf == "pnm" || suf == "pgm" || suf == "heic")
+    if (detectImageFormat(image) != ImageFileFormat::Unsupported)
     {
-        onCloseLeftFileAction();
-        loadFile(image, LEFT_IMG_WIDGET);
-        masterScrollarea = ui.scrollArea.at(LEFT_IMG_WIDGET);
-        openedFileWatcher.addPath(image);
-        openedFileLastModifiedTime.at(LEFT_IMG_WIDGET) = QFileInfo(image).lastModified();
-        setTitle();
-        emit updateExchangeBtnStatus();
-        emit updateZoomLabelStatus();
+        openLocalFile(image, LEFT_IMG_WIDGET);
     }
 }
 
@@ -1136,333 +880,235 @@ void IIViewer::loadFilePostProcessLayoutAndScrollValue(int leftOrRight)
     }
 }
 
-void IIViewer::reLoadFile(int scrollArea) // NOLINT(readability-function-cognitive-complexity)
+IIViewer::ImageFileFormat IIViewer::detectImageFormat(const QString &fileName)
 {
-    QString& dstFn = openedFile.at(scrollArea == LEFT_IMG_WIDGET ? 0 : 1);
-    if (isRemoteUrl(dstFn))
+    const QString suffix = QFileInfo(fileName).suffix().toLower();
+    if (suffix == QLatin1String("jpg") || suffix == QLatin1String("jpeg") ||
+        suffix == QLatin1String("png") || suffix == QLatin1String("bmp") ||
+        suffix == QLatin1String("tif") || suffix == QLatin1String("tiff"))
     {
-        loadNetworkImage(QUrl(dstFn), scrollArea); // 重新下载
-        return;
+        return ImageFileFormat::Standard;
     }
-    if (dstFn.endsWith(".jpg", Qt::CaseInsensitive) || dstFn.endsWith(".jpeg", Qt::CaseInsensitive) || dstFn.endsWith(".png", Qt::CaseInsensitive) || dstFn.endsWith(".bmp", Qt::CaseInsensitive))
+    if (suffix == QLatin1String("heic"))
     {
-        QImageReader reader(dstFn);
-        reader.setAutoTransform(true);
-        if (!reader.canRead())
-        {
-            const QString txt_info = QString("can not open ") + dstFn + QString(" as image!");
-            QMessageBox::information(this, tr("error"), txt_info, QMessageBox::StandardButton::Ok);
-            return;
-        }
-
-        if (scrollArea == LEFT_IMG_WIDGET)
-        {
-            if (!openedFile.at(1).isEmpty())
-            {
-                if (reader.size() != originSize.at(1))
-                {
-                    QMessageBox::warning(this, tr("warning"), tr("image0 size != image1 size"), QMessageBox::StandardButton::Ok);
-                    return;
-                }
-            }
-            // openedFile[0] = dstFn;
-            originSize.at(0) = reader.size();
-            setImage(dstFn, LEFT_IMG_WIDGET); // 使用openedFile，因为imagewidget会存储它的指针
-
-            // loadFilePostProcessLayoutAndScrollValue(LEFT_IMG_WIDGET);
-        }
-        else if (scrollArea == RIGHT_IMG_WIDGET)
-        {
-            if (openedFile.at(0).length() > 0)
-            {
-                if (reader.size() != originSize.at(0))
-                {
-                    QMessageBox::warning(this, tr("warning"), tr("image0 size != image1 size"), QMessageBox::StandardButton::Ok);
-                    return;
-                }
-            }
-            // openedFile[1] = dstFn;
-            originSize.at(1) = reader.size();
-            // ui.imageLabelContianer[1]->resize(originSize[1]);
-            setImage(dstFn, RIGHT_IMG_WIDGET); // 使用openedFile，因为imagewidget会存储它的指针
-
-            // loadFilePostProcessLayoutAndScrollValue(RIGHT_IMG_WIDGET);
-        }
+        return ImageFileFormat::Heif;
     }
-    else if (dstFn.endsWith(".raw", Qt::CaseInsensitive))
+    if (suffix == QLatin1String("raw"))
     {
-        loadRawFile(dstFn, scrollArea, true);
+        return ImageFileFormat::Raw;
     }
-    else if (dstFn.endsWith(".pnm", Qt::CaseInsensitive))
+    if (suffix == QLatin1String("pnm"))
     {
-        loadPnmFile(dstFn, scrollArea, true);
+        return ImageFileFormat::Pnm;
     }
-    else if (dstFn.endsWith(".pgm", Qt::CaseInsensitive))
+    if (suffix == QLatin1String("pgm"))
     {
-        loadPgmFile(dstFn, scrollArea, true);
+        return ImageFileFormat::Pgm;
     }
-    else if (dstFn.endsWith(".yuv", Qt::CaseInsensitive))
+    if (suffix == QLatin1String("yuv"))
     {
-        loadYuvFile(dstFn, scrollArea, true);
+        return ImageFileFormat::Yuv;
     }
-    else if (dstFn.endsWith(".rgb", Qt::CaseInsensitive))
+    if (suffix == QLatin1String("rgb"))
     {
-        loadRgbFile(dstFn, scrollArea, true);
+        return ImageFileFormat::Rgb;
     }
-    else if (dstFn.endsWith(".heic", Qt::CaseInsensitive))
+    if (suffix == QLatin1String("dng"))
     {
-        loadHeifFile(dstFn, scrollArea, true);
+        return ImageFileFormat::Dng;
     }
-    else if (dstFn.endsWith(".dng", Qt::CaseInsensitive))
-    {
-        loadDngFile(dstFn, scrollArea, true);
-    }
-    else
-    {
-        QMessageBox::warning(this, tr("not support"), tr("this format file not support yet!"), QMessageBox::StandardButton::Ok);
-        return;
-    }
+    return ImageFileFormat::Unsupported;
 }
 
-void IIViewer::loadFile(const QString &fileName, int scrollArea) // NOLINT(readability-function-cognitive-complexity)
+bool IIViewer::commitLoadedImage(int pane, const QString &fileName, const QSize &imageSize,
+                                 bool reload, const std::function<void(ImageWidget *)> &applyPixmap,
+                                 bool addToHistory)
 {
-    if (fileName.endsWith(".jpg", Qt::CaseInsensitive) || 
-        fileName.endsWith(".jpeg", Qt::CaseInsensitive) || 
-        fileName.endsWith(".png", Qt::CaseInsensitive) || 
-        fileName.endsWith(".bmp", Qt::CaseInsensitive) ||
-        fileName.endsWith(".tif", Qt::CaseInsensitive) ||
-        fileName.endsWith(".tiff", Qt::CaseInsensitive))
+    if (pane != LEFT_IMG_WIDGET && pane != RIGHT_IMG_WIDGET)
     {
-        QImageReader reader(fileName);
-        reader.setAutoTransform(true);
-        if (!reader.canRead())
-        {
-            const QString txt_info = QString("can not open ") + fileName + QString(" as image!");
-            QMessageBox::information(this, tr("error"), txt_info, QMessageBox::StandardButton::Ok);
-            return;
-        }
+        return false;
+    }
 
-        if (scrollArea == LEFT_IMG_WIDGET)
-        {
-            if (!openedFile.at(1).isEmpty())
-            {
-                if (reader.size() != originSize.at(1))
-                {
-                    QMessageBox::warning(this, tr("warning"), tr("image0 size != image1 size"), QMessageBox::StandardButton::Ok);
-                    return;
-                }
-            }
-            onCloseLeftFileAction();
-            openedFile.at(0) = fileName;
-            originSize.at(0) = reader.size();
-            setImage(openedFile.at(0), LEFT_IMG_WIDGET); // 使用openedFile，因为imagewidget会存储它的指针
+    const int otherPane = (pane == LEFT_IMG_WIDGET) ? RIGHT_IMG_WIDGET : LEFT_IMG_WIDGET;
+    if (!openedFile.at(otherPane).isEmpty() && imageSize != originSize.at(otherPane))
+    {
+        QMessageBox::warning(this, tr("warning"), tr("image0 size != image1 size"), QMessageBox::StandardButton::Ok);
+        return false;
+    }
 
-            loadFilePostProcessLayoutAndScrollValue(LEFT_IMG_WIDGET);
-            addFileToHistory(fileName);
-        }
-        else if (scrollArea == RIGHT_IMG_WIDGET)
-        {
-            if (openedFile.at(0).length() > 0)
-            {
-                if (reader.size() != originSize.at(0))
-                {
-                    QMessageBox::warning(this, tr("warning"), tr("image0 size != image1 size"), QMessageBox::StandardButton::Ok);
-                    return;
-                }
-            }
-            onCloseRightFileAction();
-            openedFile.at(1) = fileName;
-            originSize.at(1) = reader.size();
-            // ui.imageLabelContianer[1]->resize(originSize[1]);
-            setImage(openedFile.at(1), RIGHT_IMG_WIDGET); // 使用openedFile，因为imagewidget会存储它的指针
+    if (!reload)
+    {
+        closeFile(pane);
+    }
 
-            loadFilePostProcessLayoutAndScrollValue(RIGHT_IMG_WIDGET);
+    openedFile.at(pane) = fileName;
+    originSize.at(pane) = imageSize;
+
+    ImageWidget *widget = ui.imageLabel.at(pane);
+    widget->paintBegin = false;
+    widget->paintEnd = false;
+    widget->imgName = &openedFile.at(pane); // 使用 openedFile，因为 ImageWidget 会持有它的指针
+    applyPixmap(widget);
+    widget->lastCurve.fill(QPoint(0, 0));
+
+    if (!reload)
+    {
+        loadFilePostProcessLayoutAndScrollValue(pane);
+        if (addToHistory)
+        {
             addFileToHistory(fileName);
         }
     }
-    else if (fileName.endsWith(".heic", Qt::CaseInsensitive))
+
+    return true;
+}
+
+bool IIViewer::loadStandardImageFile(const QString &fileName, int scrollArea, bool reload, bool autoTransform)
+{
+    QImageReader reader(fileName);
+    if (autoTransform)
     {
-        loadHeifFile(fileName, scrollArea);
+        reader.setAutoTransform(true);
     }
-    else if (fileName.endsWith(".raw", Qt::CaseInsensitive))
+    if (!reader.canRead())
     {
-        loadRawFile(fileName, scrollArea);
+        const QString txt_info = QString("can not open ") + fileName + QString(" as image!");
+        QMessageBox::information(this, tr("error"), txt_info, QMessageBox::StandardButton::Ok);
+        return false;
     }
-    else if (fileName.endsWith(".pnm", Qt::CaseInsensitive))
+    return commitLoadedImage(scrollArea, fileName, reader.size(), reload,
+                             [](ImageWidget *widget) { widget->setPixmap(); });
+}
+
+bool IIViewer::openLocalFile(const QString &filePath, int pane, bool updateWorkPath)
+{
+    if (filePath.isEmpty() || (pane != LEFT_IMG_WIDGET && pane != RIGHT_IMG_WIDGET))
     {
-        loadPnmFile(fileName, scrollArea);
+        return false;
     }
-    else if (fileName.endsWith(".pgm", Qt::CaseInsensitive))
+
+    const QString path = filePath; // NOLINT(performance-unnecessary-copy-initialization) -- 复制一份，防止历史列表回调在更新行时释放捕获源
+    const QFileInfo info(path);
+    if (!info.isFile())
     {
-        loadPgmFile(fileName, scrollArea);
+        return false;
     }
-    else if (fileName.endsWith(".yuv", Qt::CaseInsensitive))
+
+    if (updateWorkPath)
     {
-        loadYuvFile(fileName, scrollArea);
+        settings.workPath = info.absolutePath();
     }
-    else if (fileName.endsWith(".rgb", Qt::CaseInsensitive))
+
+    if (!loadFile(path, pane, false))
     {
-        loadRgbFile(fileName, scrollArea);
+        return false;
     }
-    else if (fileName.endsWith(".dng", Qt::CaseInsensitive))
+
+    masterScrollarea = ui.scrollArea.at(pane);
+    openedFileWatcher.addPath(path);
+    openedFileLastModifiedTime.at(pane) = info.lastModified();
+    setTitle();
+    emit updateExchangeBtnStatus();
+    emit updateZoomLabelStatus();
+    return true;
+}
+
+bool IIViewer::reloadPane(int pane)
+{
+    if (pane != LEFT_IMG_WIDGET && pane != RIGHT_IMG_WIDGET)
     {
-        loadDngFile(fileName, scrollArea);
+        return false;
     }
-    else
+
+    const QString filePath = openedFile.at(pane);
+    if (filePath.isEmpty())
     {
+        return false;
+    }
+
+    if (isRemoteUrl(filePath))
+    {
+        loadNetworkImage(QUrl(filePath), pane);
+        return true;
+    }
+
+    if (!loadFile(filePath, pane, true))
+    {
+        return false;
+    }
+
+    masterScrollarea = ui.scrollArea.at(pane);
+    openedFileLastModifiedTime.at(pane) = QFileInfo(filePath).lastModified();
+    emit updateExchangeBtnStatus();
+    return true;
+}
+
+bool IIViewer::loadFile(const QString &fileName, int scrollArea, bool reload)
+{
+    switch (detectImageFormat(fileName))
+    {
+    case ImageFileFormat::Standard:
+        return loadStandardImageFile(fileName, scrollArea, reload, true);
+    case ImageFileFormat::Heif:
+        return loadHeifFile(fileName, scrollArea, reload);
+    case ImageFileFormat::Raw:
+        return loadRawFile(fileName, scrollArea, reload);
+    case ImageFileFormat::Pnm:
+        return loadPnmFile(fileName, scrollArea, reload);
+    case ImageFileFormat::Pgm:
+        return loadPgmFile(fileName, scrollArea, reload);
+    case ImageFileFormat::Yuv:
+        return loadYuvFile(fileName, scrollArea, reload);
+    case ImageFileFormat::Rgb:
+        return loadRgbFile(fileName, scrollArea, reload);
+    case ImageFileFormat::Dng:
+        return loadDngFile(fileName, scrollArea, reload);
+    case ImageFileFormat::Unsupported:
+    default:
         QMessageBox::warning(this, tr("not support"), tr("this format file not support yet!"), QMessageBox::StandardButton::Ok);
-        return;
+        return false;
     }
 }
 
-void IIViewer::setImage(QString &imageName, int leftOrRight)
+void IIViewer::closeFile(int pane)
 {
-    ui.imageLabel.at(leftOrRight)->paintBegin = false;
-    ui.imageLabel.at(leftOrRight)->paintEnd = false;
-    ui.imageLabel.at(leftOrRight)->imgName = &imageName;
-    ui.imageLabel.at(leftOrRight)->setPixmap();
-    ui.imageLabel.at(leftOrRight)->lastCurve = std::array<QPoint, IMG_PREVIEW_ADJ_CURVE_DOTS>{QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0)};
-}
-
-void IIViewer::setRawImage(QString &imageName, BayerPatternType bay, ByteOrderType order, int bitDepth, bool compact, int width, int height, int leftOrRight)
-{
-    ui.imageLabel.at(leftOrRight)->paintBegin = false;
-    ui.imageLabel.at(leftOrRight)->paintEnd = false;
-    ui.imageLabel.at(leftOrRight)->imgName = &imageName;
-    ui.imageLabel.at(leftOrRight)->setPixmap(bay, order, bitDepth, compact, width, height);
-    ui.imageLabel.at(leftOrRight)->lastCurve = std::array<QPoint, IMG_PREVIEW_ADJ_CURVE_DOTS>{QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0)};
-}
-
-void IIViewer::setDngRawImage(QString &imageName, BayerPatternType bay, ByteOrderType order, int bitDepth, bool compact, int width, int height, int leftOrRight, const uint8_t* raw_buffer)
-{
-    ui.imageLabel.at(leftOrRight)->paintBegin = false;
-    ui.imageLabel.at(leftOrRight)->paintEnd = false;
-    ui.imageLabel.at(leftOrRight)->imgName = &imageName;
-    ui.imageLabel.at(leftOrRight)->setDngRawPixmap(bay, order, bitDepth, compact, width, height, raw_buffer);
-    ui.imageLabel.at(leftOrRight)->lastCurve = std::array<QPoint, IMG_PREVIEW_ADJ_CURVE_DOTS>{QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0)};
-}
-
-void IIViewer::setDngPnmImage(QString &imageName, int bitDepth, int width, int height, int leftOrRight, const uint8_t* rgb_buffer)
-{
-    ui.imageLabel.at(leftOrRight)->paintBegin = false;
-    ui.imageLabel.at(leftOrRight)->paintEnd = false;
-    ui.imageLabel.at(leftOrRight)->imgName = &imageName;
-    ui.imageLabel.at(leftOrRight)->setDngPnmPixmap(bitDepth, width, height, rgb_buffer);
-    ui.imageLabel.at(leftOrRight)->lastCurve = std::array<QPoint, IMG_PREVIEW_ADJ_CURVE_DOTS>{QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0)};
-}
-
-void IIViewer::setYuvImage(QString &imageName, YuvType yuv_tp, int bitDepth, int width, int height, int pixSize, int leftOrRight)
-{
-    ui.imageLabel.at(leftOrRight)->paintBegin = false;
-    ui.imageLabel.at(leftOrRight)->paintEnd = false;
-    ui.imageLabel.at(leftOrRight)->imgName = &imageName;
-    ui.imageLabel.at(leftOrRight)->setPixmap(yuv_tp, bitDepth, width, height, pixSize);
-    ui.imageLabel.at(leftOrRight)->lastCurve = std::array<QPoint, IMG_PREVIEW_ADJ_CURVE_DOTS>{QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0)};
-}
-
-void IIViewer::setRgbImage(QString &imageName, int bitDepth, int width, int height, int pixSize, int leftOrRight)
-{
-    ui.imageLabel.at(leftOrRight)->paintBegin = false;
-    ui.imageLabel.at(leftOrRight)->paintEnd = false;
-    ui.imageLabel.at(leftOrRight)->imgName = &imageName;
-    ui.imageLabel.at(leftOrRight)->setRgbPixmap(bitDepth, width, height, pixSize);
-    ui.imageLabel.at(leftOrRight)->lastCurve = std::array<QPoint, IMG_PREVIEW_ADJ_CURVE_DOTS>{QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0), QPoint(0, 0)};
-}
-
-void IIViewer::onCloseLeftFileAction()
-{
-    if (ui.imageLabel.at(LEFT_IMG_WIDGET)->pixMap == nullptr)
+    if (pane != LEFT_IMG_WIDGET && pane != RIGHT_IMG_WIDGET)
     {
         return;
     }
-    if(ui.imageLabel.at(RIGHT_IMG_WIDGET)->pixMap != nullptr)
+    if (ui.imageLabel.at(pane)->pixMap == nullptr)
     {
-        masterScrollarea = ui.scrollArea.at(RIGHT_IMG_WIDGET);
+        return;
+    }
+    const int otherPane = (pane == LEFT_IMG_WIDGET) ? RIGHT_IMG_WIDGET : LEFT_IMG_WIDGET;
+    if (ui.imageLabel.at(otherPane)->pixMap != nullptr)
+    {
+        masterScrollarea = ui.scrollArea.at(otherPane);
     }
 
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->releaseBuffer();
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->paintBegin = false;
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->paintEnd = false;
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->zoomIdx = 2; // 关闭之后恢复到1.0x倍率
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->openedImgType = UNKNOW_IMG;
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->rawBayerType = BayerPatternType::BAYER_UNKNOW;
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->rawDataBit = 0;
-    openedFileWatcher.removePath(openedFile.at(0));
-    openedFile.at(0).clear();
+    ImageWidget *widget = ui.imageLabel.at(pane);
+    widget->releaseBuffer();
+    widget->paintBegin = false;
+    widget->paintEnd = false;
+    widget->zoomIdx = 2; // 关闭之后恢复到1.0x倍率
+    widget->openedImgType = UNKNOW_IMG;
+    widget->rawBayerType = BayerPatternType::BAYER_UNKNOW;
+    widget->rawDataBit = 0;
+
+    const QString closingPath = openedFile.at(pane);
+    openedFile.at(pane).clear();
+    if (!closingPath.isEmpty() && openedFile.at(otherPane) != closingPath)
+    {
+        openedFileWatcher.removePath(closingPath);
+    }
+
     setTitle();
-    ui.start_x_edit0->clear();
-    ui.start_y_edit0->clear();
-    ui.end_x_edit0->clear();
-    ui.end_y_edit0->clear();
+    ui.roiEdits.at(pane).clear();
 
-    const int scrollWidth = ui.scrollArea.at(LEFT_IMG_WIDGET)->geometry().width();
-    const int scrollHeight = ui.scrollArea.at(LEFT_IMG_WIDGET)->geometry().height();
-    const int scrollBarWidth = ui.scrollArea.at(LEFT_IMG_WIDGET)->verticalScrollBar()->width();
-    const int scrollBarHeight = ui.scrollArea.at(LEFT_IMG_WIDGET)->horizontalScrollBar()->height();
-    ui.imageLabelContianer.at(LEFT_IMG_WIDGET)->resize(scrollWidth - scrollBarWidth, scrollHeight - scrollBarHeight);
-    ui.imageLabelContianer.at(LEFT_IMG_WIDGET)->layout()->setContentsMargins(0, 0, 0, 0);
+    resetEmptyContainerSize(pane);
 
     emit updateExchangeBtnStatus();
     emit updateZoomLabelStatus();
-}
-
-void IIViewer::onCloseRightFileAction()
-{
-    if (ui.imageLabel.at(RIGHT_IMG_WIDGET)->pixMap == nullptr)
-    {
-        return;
-    }
-    if(ui.imageLabel.at(LEFT_IMG_WIDGET)->pixMap != nullptr)
-    {
-        masterScrollarea = ui.scrollArea.at(LEFT_IMG_WIDGET);
-    }
-
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->releaseBuffer();
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->paintBegin = false;
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->paintEnd = false;
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->zoomIdx = 2; // 关闭之后恢复到1.0x倍率
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->openedImgType = UNKNOW_IMG;
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->rawBayerType = BayerPatternType::BAYER_UNKNOW;
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->rawDataBit = 0;
-    openedFileWatcher.removePath(openedFile.at(1));
-    openedFile.at(1).clear();
-    setTitle();
-    ui.start_x_edit1->clear();
-    ui.start_y_edit1->clear();
-    ui.end_x_edit1->clear();
-    ui.end_y_edit1->clear();
-
-    const int scrollWidth = ui.scrollArea.at(RIGHT_IMG_WIDGET)->geometry().width();
-    const int scrollHeight = ui.scrollArea.at(RIGHT_IMG_WIDGET)->geometry().height();
-    const int scrollBarWidth = ui.scrollArea.at(RIGHT_IMG_WIDGET)->verticalScrollBar()->width();
-    const int scrollBarHeight = ui.scrollArea.at(RIGHT_IMG_WIDGET)->horizontalScrollBar()->height();
-    ui.imageLabelContianer.at(RIGHT_IMG_WIDGET)->resize(scrollWidth - scrollBarWidth, scrollHeight - scrollBarHeight);
-    ui.imageLabelContianer.at(RIGHT_IMG_WIDGET)->layout()->setContentsMargins(0, 0, 0, 0);
-
-    emit updateExchangeBtnStatus();
-    emit updateZoomLabelStatus();
-}
-
-void IIViewer::onReloadFileAction()
-{
-    if (sender() == static_cast<QObject *>(ui.reloadFileLeftAction))
-    {
-        // loadFile(openedFile[0], LEFT_IMG_WIDGET);
-        reLoadFile(LEFT_IMG_WIDGET);
-        masterScrollarea = ui.scrollArea.at(LEFT_IMG_WIDGET);
-        openedFileLastModifiedTime.at(LEFT_IMG_WIDGET) = QFileInfo(openedFile.at(LEFT_IMG_WIDGET)).lastModified();
-    }
-    else if (sender() == static_cast<QObject *>(ui.reloadFileRightAction))
-    {
-        // loadFile(openedFile[1], RIGHT_IMG_WIDGET);
-        reLoadFile(RIGHT_IMG_WIDGET);
-        masterScrollarea = ui.scrollArea.at(RIGHT_IMG_WIDGET);
-        openedFileLastModifiedTime.at(RIGHT_IMG_WIDGET) = QFileInfo(openedFile.at(RIGHT_IMG_WIDGET)).lastModified();
-    }
-    // setTitle();
-
-    emit updateExchangeBtnStatus();
-    // emit updateZoomLabelStatus();
 }
 
 void IIViewer::setPenWidth(int width)
@@ -1496,8 +1142,8 @@ void IIViewer::refreshIcons()
     ui.exchangeAreaPreviewBtn->setIcon(QIcon(iconPath("right2left")));
     ui.imageInfoBtn->setIcon(QIcon(iconPath("img-info")));
     ui.imageDiffInfoBtn->setIcon(QIcon(iconPath("compare_diff")));
-    ui.paintOk0->setIcon(QIcon(iconPath("check-lg")));
-    ui.paintOk1->setIcon(QIcon(iconPath("check-lg")));
+    ui.roiEdits.at(LEFT_IMG_WIDGET).applyBtn->setIcon(QIcon(iconPath("check-lg")));
+    ui.roiEdits.at(RIGHT_IMG_WIDGET).applyBtn->setIcon(QIcon(iconPath("check-lg")));
     ui.syncRight->setIcon(QIcon(iconPath("arrow-right-short")));
     ui.syncLeft->setIcon(QIcon(iconPath("arrow-left-short")));
     ui.clearPaintBtn->setIcon(QIcon(iconPath("eraser")));
@@ -1536,35 +1182,35 @@ void IIViewer::refreshIcons()
     }
 }
 
-void IIViewer::setTheme()
+void IIViewer::setTheme(int themeIdx)
 {
-    int t_idx = 0;
-    auto themeKeys = QStyleFactory::keys();
-    for (auto &theme : ui.themes)
+    const QStringList themeKeys = QStyleFactory::keys();
+    if (themeIdx < 0 || themeIdx >= themeKeys.size() || themeIdx >= ui.themes.size())
     {
-        if (sender() == static_cast<QObject *>(theme))
-        {
-            QApplication::setStyle(themeKeys.at(t_idx));
-            settings.theme = themeKeys.at(t_idx);
-            theme->setChecked(true);
-        }
-        else
-        {
-            theme->setChecked(false);
-        }
-        ++t_idx;
+        return;
+    }
+
+    QApplication::setStyle(themeKeys.at(themeIdx));
+    settings.theme = themeKeys.at(themeIdx);
+    for (int i = 0; i < ui.themes.size(); ++i)
+    {
+        ui.themes.at(i)->setChecked(i == themeIdx);
     }
 }
 
-void IIViewer::toggleDataAnalyseDockWgt(bool checked)
+void IIViewer::toggleDockWidget(QDockWidget *dock, bool checked)
 {
+    if (dock == nullptr)
+    {
+        return;
+    }
     if (checked)
     {
-        ui.dataAnalyseDockWgt->show();
+        dock->show();
     }
     else
     {
-        ui.dataAnalyseDockWgt->close();
+        dock->close();
     }
 
     QLayout *lyout = ui.mainWidget->layout();
@@ -1575,161 +1221,68 @@ void IIViewer::toggleDataAnalyseDockWgt(bool checked)
     resizeEvent(&event);
 }
 
-void IIViewer::togglePlayListDockWgt(bool checked)
+void IIViewer::syncRoiEdits(int srcPane, int dstPane) const
 {
-    if (checked)
-    {
-        ui.playListDockWgt->show();
-    }
-    else
-    {
-        ui.playListDockWgt->close();
-    }
-    QLayout *lyout = ui.mainWidget->layout();
-    lyout->invalidate();
-    lyout->activate();
-
-    QResizeEvent event(this->size(), this->size());
-    resizeEvent(&event);
+    const auto &src = ui.roiEdits.at(srcPane);
+    const auto &dst = ui.roiEdits.at(dstPane);
+    dst.startX->setText(src.startX->text());
+    dst.startY->setText(src.startY->text());
+    dst.endX->setText(src.endX->text());
+    dst.endY->setText(src.endY->text());
 }
 
-void IIViewer::syncRightPos() const
-{
-    ui.start_x_edit1->setText(ui.start_x_edit0->text());
-    ui.start_y_edit1->setText(ui.start_y_edit0->text());
-    ui.end_x_edit1->setText(ui.end_x_edit0->text());
-    ui.end_y_edit1->setText(ui.end_y_edit0->text());
-}
-
-void IIViewer::syncLeftPos() const
-{
-    ui.start_x_edit0->setText(ui.start_x_edit1->text());
-    ui.start_y_edit0->setText(ui.start_y_edit1->text());
-    ui.end_x_edit0->setText(ui.end_x_edit1->text());
-    ui.end_y_edit0->setText(ui.end_y_edit1->text());
-}
-
-void IIViewer::flushPaintPosEdit0(QPointF startPt, QPointF endPt) const
+void IIViewer::flushPaintPosEdit(int pane, QPointF startPt, QPointF endPt) const
 {
     const QPoint realStartPt = startPt.toPoint();
     const QPoint realEndPt = endPt.toPoint();
-    ui.start_x_edit0->setText(QString::asprintf("%d", realStartPt.x()));
-    ui.start_y_edit0->setText(QString::asprintf("%d", realStartPt.y()));
-    ui.end_x_edit0->setText(QString::asprintf("%d", realEndPt.x()));
-    ui.end_y_edit0->setText(QString::asprintf("%d", realEndPt.y()));
+    const auto &edits = ui.roiEdits.at(pane);
+    edits.startX->setText(QString::asprintf("%d", realStartPt.x()));
+    edits.startY->setText(QString::asprintf("%d", realStartPt.y()));
+    edits.endX->setText(QString::asprintf("%d", realEndPt.x()));
+    edits.endY->setText(QString::asprintf("%d", realEndPt.y()));
 }
 
-void IIViewer::flushPaintPosEdit1(QPointF startPt, QPointF endPt) const
+void IIViewer::handleInputPaintPos(int pane)
 {
-    const QPoint realStartPt = startPt.toPoint();
-    const QPoint realEndPt = endPt.toPoint();
-    ui.start_x_edit1->setText(QString::asprintf("%d", realStartPt.x()));
-    ui.start_y_edit1->setText(QString::asprintf("%d", realStartPt.y()));
-    ui.end_x_edit1->setText(QString::asprintf("%d", realEndPt.x()));
-    ui.end_y_edit1->setText(QString::asprintf("%d", realEndPt.y()));
+    ImageWidget *widget = ui.imageLabel.at(pane);
+    const auto &edits = ui.roiEdits.at(pane);
+    if (widget->pixMap == nullptr || edits.hasEmptyField())
+    {
+        return;
+    }
+
+    const int maxWidth = widget->pixMap->width();
+    const int maxHeight = widget->pixMap->height();
+    const int start_x = std::min(edits.startX->text().toInt(), maxWidth);
+    const int start_y = std::min(edits.startY->text().toInt(), maxHeight);
+    const int end_x = std::min(edits.endX->text().toInt(), maxWidth);
+    const int end_y = std::min(edits.endY->text().toInt(), maxHeight);
+    const float scale_ratio = widget->zoomList.at(widget->zoomIdx);
+    widget->ptCodInfo.paintCoordinates.at(0) = QPoint(static_cast<int>(static_cast<float>(start_x) * scale_ratio), static_cast<int>(static_cast<float>(start_y) * scale_ratio));
+    widget->ptCodInfo.paintCoordinates.at(1) = QPoint(static_cast<int>(static_cast<float>(end_x) * scale_ratio), static_cast<int>(static_cast<float>(end_y) * scale_ratio));
+    widget->ptCodInfo.originPaintCoordinates.at(0) = QPoint(start_x, start_y);
+    widget->ptCodInfo.originPaintCoordinates.at(1) = QPoint(end_x, end_y);
+    widget->ptCodInfo.originScaleRatio = 1.0F;
+    widget->paintEnd = true;
+    widget->repaint();
 }
 
-void IIViewer::handleInputPaintPos0()
+void IIViewer::plotContourf(int pane)
 {
-    if (ui.imageLabel.at(LEFT_IMG_WIDGET)->pixMap == nullptr)
-    {
-        return;
-    }
-    if (ui.start_x_edit0->text().length() == 0 || ui.start_y_edit0->text().length() == 0 || ui.end_x_edit0->text().length() == 0 || ui.end_y_edit0->text().length() == 0)
+    if (pane != LEFT_IMG_WIDGET && pane != RIGHT_IMG_WIDGET)
     {
         return;
     }
 
-    const int maxWidth = ui.imageLabel.at(LEFT_IMG_WIDGET)->pixMap->width();
-    const int maxHeight = ui.imageLabel.at(LEFT_IMG_WIDGET)->pixMap->height();
-    int start_x = ui.start_x_edit0->text().toInt();
-    start_x = start_x >= maxWidth ? maxWidth : start_x;
-    int start_y = ui.start_y_edit0->text().toInt();
-    start_y = start_y >= maxHeight ? start_x : start_y;
-    int end_x = ui.end_x_edit0->text().toInt();
-    end_x = end_x >= maxWidth ? maxWidth : end_x;
-    int end_y = ui.end_y_edit0->text().toInt();
-    end_y = end_y >= maxHeight ? maxHeight : end_y;
-    const float scale_ratio = ui.imageLabel.at(0)->zoomList.at(ui.imageLabel.at(0)->zoomIdx);
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->ptCodInfo.paintCoordinates.at(0) = QPoint(static_cast<int>(static_cast<float>(start_x) * scale_ratio), static_cast<int>(static_cast<float>(start_y) * scale_ratio));
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->ptCodInfo.paintCoordinates.at(1) = QPoint(static_cast<int>(static_cast<float>(end_x) * scale_ratio), static_cast<int>(static_cast<float>(end_y) * scale_ratio));
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->ptCodInfo.originPaintCoordinates.at(0) = QPoint(start_x, start_y);
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->ptCodInfo.originPaintCoordinates.at(1) = QPoint(end_x, end_y);
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->ptCodInfo.originScaleRatio = 1.0F;
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->paintEnd = true;
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->repaint();
-}
-
-void IIViewer::handleInputPaintPos1()
-{
-    if (ui.imageLabel.at(RIGHT_IMG_WIDGET)->pixMap == nullptr)
-    {
-        return;
-    }
-    if (ui.start_x_edit1->text().length() == 0 || ui.start_y_edit1->text().length() == 0 || ui.end_x_edit1->text().length() == 0 || ui.end_y_edit1->text().length() == 0)
+    ImageWidget *srcWidget = ui.imageLabel.at(pane);
+    const auto &edits = ui.roiEdits.at(pane);
+    if (srcWidget->pixMap == nullptr || edits.hasEmptyField())
     {
         return;
     }
 
-    const int maxWidth = ui.imageLabel.at(RIGHT_IMG_WIDGET)->pixMap->width();
-    const int maxHeight = ui.imageLabel.at(RIGHT_IMG_WIDGET)->pixMap->height();
-    int start_x = ui.start_x_edit1->text().toInt();
-    start_x = start_x >= maxWidth ? maxWidth : start_x;
-    int start_y = ui.start_y_edit1->text().toInt();
-    start_y = start_y >= maxHeight ? start_x : start_y;
-    int end_x = ui.end_x_edit1->text().toInt();
-    end_x = end_x >= maxWidth ? maxWidth : end_x;
-    int end_y = ui.end_y_edit1->text().toInt();
-    end_y = end_y >= maxHeight ? maxHeight : end_y;
-    const float scale_ratio = ui.imageLabel.at(RIGHT_IMG_WIDGET)->zoomList.at(ui.imageLabel.at(RIGHT_IMG_WIDGET)->zoomIdx);
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->ptCodInfo.paintCoordinates.at(0) = QPoint(static_cast<int>(static_cast<float>(start_x) * scale_ratio), static_cast<int>(static_cast<float>(start_y) * scale_ratio));
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->ptCodInfo.paintCoordinates.at(1) = QPoint(static_cast<int>(static_cast<float>(end_x) * scale_ratio), static_cast<int>(static_cast<float>(end_y) * scale_ratio));
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->ptCodInfo.originPaintCoordinates.at(0) = QPoint(start_x, start_y);
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->ptCodInfo.originPaintCoordinates.at(1) = QPoint(end_x, end_y);
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->ptCodInfo.originScaleRatio = 1.0F;
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->paintEnd = true;
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->repaint();
-}
-
-void IIViewer::plotContourf()
-{
-    // Distinguish which image widget triggered the signal
-    ImageWidget *srcWidget = nullptr;
-    int editIndex = 0;
-    if (sender() == static_cast<QObject *>(ui.imageLabel.at(LEFT_IMG_WIDGET)))
-    {
-        srcWidget = ui.imageLabel.at(LEFT_IMG_WIDGET);
-        editIndex = 0;
-    }
-    else if (sender() == static_cast<QObject *>(ui.imageLabel.at(RIGHT_IMG_WIDGET)))
-    {
-        srcWidget = ui.imageLabel.at(RIGHT_IMG_WIDGET);
-        editIndex = 1;
-    }
-    else
-    {
-        return;
-    }
-
-    // Check whether the source widget has a valid pixmap
-    if (srcWidget->pixMap == nullptr)
-    {
-        return;
-    }
-
-    // Pick the matching coordinate edit fields (edit0 for left, edit1 for right)
-    const QLineEdit *startXEdit = (editIndex == 0) ? ui.start_x_edit0 : ui.start_x_edit1;
-    const QLineEdit *startYEdit = (editIndex == 0) ? ui.start_y_edit0 : ui.start_y_edit1;
-    const QLineEdit *endXEdit = (editIndex == 0) ? ui.end_x_edit0 : ui.end_x_edit1;
-    const QLineEdit *endYEdit = (editIndex == 0) ? ui.end_y_edit0 : ui.end_y_edit1;
-
-    if (startXEdit->text().isEmpty() || startYEdit->text().isEmpty() || endXEdit->text().isEmpty() || endYEdit->text().isEmpty())
-    {
-        return;
-    }
-
-    const QPoint st0(startXEdit->text().toInt(), startYEdit->text().toInt());
-    const QPoint st1(endXEdit->text().toInt(), endYEdit->text().toInt());
+    const QPoint st0(edits.startX->text().toInt(), edits.startY->text().toInt());
+    const QPoint st1(edits.endX->text().toInt(), edits.endY->text().toInt());
 
     DataVisualDialog *dlg = new DataVisualDialog(this, true, srcWidget, st0, st1);
     dlg->setAttribute(Qt::WA_DeleteOnClose);
@@ -1754,210 +1307,76 @@ void IIViewer::selectPenPaintColor()
     ui.penColorSetBtn->setIcon(penColorBtnIcon);
 }
 
-void IIViewer::zoomIn0(int zoomIdx)
+void IIViewer::syncZoom(int targetPane, int zoomIdx, bool isZoomIn)
 {
-    masterScrollarea = ui.scrollArea.at(1);
-    if (zoomIdx <= ZOOM_LIST_LENGTH - 1 && zoomIdx >= 0)
+    const int srcPane = (targetPane == LEFT_IMG_WIDGET) ? RIGHT_IMG_WIDGET : LEFT_IMG_WIDGET;
+    masterScrollarea = ui.scrollArea.at(srcPane);
+    if (zoomIdx >= 0 && zoomIdx < ZOOM_LIST_LENGTH)
     {
-        ui.zoomRatioLabel->setText(ui.imageLabel.at(0)->zoomListLabel.at(zoomIdx));
+        ui.zoomRatioLabel->setText(ui.imageLabel.at(targetPane)->zoomListLabel.at(zoomIdx));
     }
-    if (ui.imageLabel.at(0)->pixMap != nullptr)
+    if (ui.imageLabel.at(targetPane)->pixMap != nullptr)
     {
-        ui.imageLabel.at(0)->zoomIn(zoomIdx);
-        ui.imageLabelContianer.at(0)->resize(ui.imageLabelContianer.at(1)->size());
-        ui.imageLabelContianer.at(0)->layout()->setContentsMargins(ui.imageLabelContianer.at(1)->layout()->contentsMargins());
-    }
-}
-
-/**
- * @brief 由left widget触发的信号，right widget响应
- * 
- * @param zoomIdx 
- */
-void IIViewer::zoomIn1(int zoomIdx)
-{
-    masterScrollarea = ui.scrollArea.at(0);
-    if (zoomIdx <= ZOOM_LIST_LENGTH - 1 && zoomIdx >= 0)
-    {
-        ui.zoomRatioLabel->setText(ui.imageLabel.at(1)->zoomListLabel.at(zoomIdx));
-    }
-    if (ui.imageLabel.at(1)->pixMap != nullptr)
-    {
-        ui.imageLabel.at(1)->zoomIn(zoomIdx);
-        ui.imageLabelContianer.at(1)->resize(ui.imageLabelContianer.at(0)->size());
-        ui.imageLabelContianer.at(1)->layout()->setContentsMargins(ui.imageLabelContianer.at(0)->layout()->contentsMargins());
-    }
-}
-
-/**
- * @brief 由right widget触发的信号，left widget响应
- * 
- * @param zoomIdx 
- */
-void IIViewer::zoomOut0(int zoomIdx)
-{
-    masterScrollarea = ui.scrollArea.at(1);
-    if (zoomIdx <= ZOOM_LIST_LENGTH - 1 && zoomIdx >= 0)
-    {
-        ui.zoomRatioLabel->setText(ui.imageLabel.at(0)->zoomListLabel.at(zoomIdx));
-    }
-    if (ui.imageLabel.at(0)->pixMap != nullptr)
-    {
-        ui.imageLabel.at(0)->zoomOut(zoomIdx);
-        ui.imageLabelContianer.at(0)->resize(ui.imageLabelContianer.at(1)->size());
-        ui.imageLabelContianer.at(0)->layout()->setContentsMargins(ui.imageLabelContianer.at(1)->layout()->contentsMargins());
-    }
-}
-
-void IIViewer::zoomOut1(int zoomIdx)
-{
-    masterScrollarea = ui.scrollArea.at(0);
-    if (zoomIdx <= ZOOM_LIST_LENGTH - 1 && zoomIdx >= 0)
-    {
-        ui.zoomRatioLabel->setText(ui.imageLabel.at(1)->zoomListLabel.at(zoomIdx));
-    }
-    if (ui.imageLabel.at(1)->pixMap != nullptr)
-    {
-        ui.imageLabel.at(1)->zoomOut(zoomIdx);
-        ui.imageLabelContianer.at(1)->resize(ui.imageLabelContianer.at(0)->size());
-        ui.imageLabelContianer.at(1)->layout()->setContentsMargins(ui.imageLabelContianer.at(0)->layout()->contentsMargins());
+        if (isZoomIn)
+        {
+            ui.imageLabel.at(targetPane)->zoomIn(zoomIdx);
+        }
+        else
+        {
+            ui.imageLabel.at(targetPane)->zoomOut(zoomIdx);
+        }
+        ui.imageLabelContianer.at(targetPane)->resize(ui.imageLabelContianer.at(srcPane)->size());
+        ui.imageLabelContianer.at(targetPane)->layout()->setContentsMargins(ui.imageLabelContianer.at(srcPane)->layout()->contentsMargins());
     }
 }
 
 void IIViewer::clearPaint()
 {
-    ui.start_x_edit1->clear();
-    ui.start_y_edit1->clear();
-    ui.end_x_edit1->clear();
-    ui.end_y_edit1->clear();
-    ui.start_x_edit0->clear();
-    ui.start_y_edit0->clear();
-    ui.end_x_edit0->clear();
-    ui.end_y_edit0->clear();
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->ptCodInfo.paintCoordinates.at(0) = QPoint();
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->ptCodInfo.paintCoordinates.at(1) = QPoint();
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->ptCodInfo.originPaintCoordinates.at(0) = QPoint();
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->ptCodInfo.originPaintCoordinates.at(1) = QPoint();
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->ptCodInfo.originScaleRatio = 1.0F;
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->ptCodInfo.paintCoordinates.at(0) = QPoint();
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->ptCodInfo.paintCoordinates.at(1) = QPoint();
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->ptCodInfo.originPaintCoordinates.at(0) = QPoint();
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->ptCodInfo.originPaintCoordinates.at(1) = QPoint();
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->ptCodInfo.originScaleRatio = 1.0F;
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->repaint();
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->repaint();
+    for (const int pane : {LEFT_IMG_WIDGET, RIGHT_IMG_WIDGET})
+    {
+        ui.roiEdits.at(pane).clear();
+        ImageWidget *widget = ui.imageLabel.at(pane);
+        widget->ptCodInfo.paintCoordinates.at(0) = QPoint();
+        widget->ptCodInfo.paintCoordinates.at(1) = QPoint();
+        widget->ptCodInfo.originPaintCoordinates.at(0) = QPoint();
+        widget->ptCodInfo.originPaintCoordinates.at(1) = QPoint();
+        widget->ptCodInfo.originScaleRatio = 1.0F;
+        widget->repaint();
+    }
 }
 
-void IIViewer::handleRightMouseBtnDrag0(QPointF startPt, QPointF endPt)
+void IIViewer::handleRightMouseBtnDrag(int pane, QPointF startPt, QPointF endPt)
 {
-    if (!ui.scrollArea.at(0)->horizontalScrollBar()->isVisible() && !ui.scrollArea.at(0)->verticalScrollBar()->isVisible())
+    QScrollArea *scroll = ui.scrollArea.at(pane);
+    if (!scroll->horizontalScrollBar()->isVisible() && !scroll->verticalScrollBar()->isVisible())
     {
         return;
     }
-    masterScrollarea = ui.scrollArea.at(0);
-    const int curHscrollVal = ui.scrollArea.at(0)->horizontalScrollBar()->value();
+    masterScrollarea = scroll;
+    const int curHscrollVal = scroll->horizontalScrollBar()->value();
     const int delta_x = static_cast<int>(startPt.x() - endPt.x());
-    const int curVscrollVal = ui.scrollArea.at(0)->verticalScrollBar()->value();
+    const int curVscrollVal = scroll->verticalScrollBar()->value();
     const int delta_y = static_cast<int>(startPt.y() - endPt.y());
-    ui.scrollArea.at(0)->horizontalScrollBar()->setValue(curHscrollVal + delta_x);
-    ui.scrollArea.at(0)->verticalScrollBar()->setValue(curVscrollVal + delta_y);
+    scroll->horizontalScrollBar()->setValue(curHscrollVal + delta_x);
+    scroll->verticalScrollBar()->setValue(curVscrollVal + delta_y);
 }
 
-void IIViewer::handleRightMouseBtnDrag1(QPointF startPt, QPointF endPt)
+void IIViewer::syncScrollBar(int srcPane, Qt::Orientation orientation, int value)
 {
-    if (!ui.scrollArea.at(1)->horizontalScrollBar()->isVisible() && !ui.scrollArea.at(1)->verticalScrollBar()->isVisible())
-    {
-        return;
-    }
-    masterScrollarea = ui.scrollArea.at(1);
-    const int curHscrollVal = ui.scrollArea.at(1)->horizontalScrollBar()->value();
-    const int delta_x = static_cast<int>(startPt.x() - endPt.x());
-    const int curVscrollVal = ui.scrollArea.at(1)->verticalScrollBar()->value();
-    const int delta_y = static_cast<int>(startPt.y() - endPt.y());
-    ui.scrollArea.at(1)->horizontalScrollBar()->setValue(curHscrollVal + delta_x);
-    ui.scrollArea.at(1)->verticalScrollBar()->setValue(curVscrollVal + delta_y);
-}
-
-/**
- * @brief 同步left image widget horizontal bar value
- * 
- * @param value horizontal bar value
- */
-void IIViewer::syncScrollArea1_horScBarVal(int value)
-{
-    ui.imageLabel.at(0)->update(ui.imageLabel.at(0)->zoomTextRect.toRect());
-    ui.imageLabel.at(0)->update(ui.imageLabel.at(0)->pixValPaintRect.toRect());
-    if (ui.imageLabel.at(1)->pixMap == nullptr)
-    {
-        return;
-    }
-    if (masterScrollarea == ui.scrollArea.at(1))
+    const int dstPane = (srcPane == LEFT_IMG_WIDGET) ? RIGHT_IMG_WIDGET : LEFT_IMG_WIDGET;
+    ui.imageLabel.at(srcPane)->update(ui.imageLabel.at(srcPane)->zoomTextRect.toRect());
+    ui.imageLabel.at(srcPane)->update(ui.imageLabel.at(srcPane)->pixValPaintRect.toRect());
+    if (ui.imageLabel.at(dstPane)->pixMap == nullptr || masterScrollarea == ui.scrollArea.at(dstPane))
     {
         return;
     }
 
-    ui.imageLabelContianer.at(1)->layout()->setContentsMargins(ui.imageLabelContianer.at(0)->layout()->contentsMargins());
-    ui.imageLabelContianer.at(1)->resize(ui.imageLabelContianer.at(0)->size());
-    ui.scrollArea.at(1)->horizontalScrollBar()->setValue(value);
-}
-
-/**
- * @brief 同步left image widget vertical bar value
- * 
- * @param value vertical bar value
- */
-void IIViewer::syncScrollArea1_verScBarVal(int value)
-{
-    ui.imageLabel.at(0)->update(ui.imageLabel.at(0)->zoomTextRect.toRect());
-    ui.imageLabel.at(0)->update(ui.imageLabel.at(0)->pixValPaintRect.toRect());
-    if (ui.imageLabel.at(1)->pixMap == nullptr)
-    {
-        return;
-    }
-    if (masterScrollarea == ui.scrollArea.at(1))
-    {
-        return;
-    }
-
-    ui.imageLabelContianer.at(1)->layout()->setContentsMargins(ui.imageLabelContianer.at(0)->layout()->contentsMargins());
-    ui.imageLabelContianer.at(1)->resize(ui.imageLabelContianer.at(0)->size());
-    ui.scrollArea.at(1)->verticalScrollBar()->setValue(value);
-}
-
-void IIViewer::syncScrollArea0_horScBarVal(int value)
-{
-    ui.imageLabel.at(1)->update(ui.imageLabel.at(1)->zoomTextRect.toRect());
-    ui.imageLabel.at(1)->update(ui.imageLabel.at(1)->pixValPaintRect.toRect());
-    if (ui.imageLabel.at(0)->pixMap == nullptr)
-    {
-        return;
-    }
-    if (masterScrollarea == ui.scrollArea.at(0))
-    {
-        return;
-    }
-
-    ui.imageLabelContianer.at(0)->layout()->setContentsMargins(ui.imageLabelContianer.at(1)->layout()->contentsMargins());
-    ui.imageLabelContianer.at(0)->resize(ui.imageLabelContianer.at(1)->size());
-    ui.scrollArea.at(0)->horizontalScrollBar()->setValue(value);
-}
-
-void IIViewer::syncScrollArea0_verScBarVal(int value)
-{
-    ui.imageLabel.at(1)->update(ui.imageLabel.at(1)->zoomTextRect.toRect());
-    ui.imageLabel.at(1)->update(ui.imageLabel.at(1)->pixValPaintRect.toRect());
-    if (ui.imageLabel.at(0)->pixMap == nullptr)
-    {
-        return;
-    }
-    if (masterScrollarea == ui.scrollArea.at(0))
-    {
-        return;
-    }
-
-    ui.imageLabelContianer.at(0)->layout()->setContentsMargins(ui.imageLabelContianer.at(1)->layout()->contentsMargins());
-    ui.imageLabelContianer.at(0)->resize(ui.imageLabelContianer.at(1)->size());
-    ui.scrollArea.at(0)->verticalScrollBar()->setValue(value);
+    ui.imageLabelContianer.at(dstPane)->layout()->setContentsMargins(ui.imageLabelContianer.at(srcPane)->layout()->contentsMargins());
+    ui.imageLabelContianer.at(dstPane)->resize(ui.imageLabelContianer.at(srcPane)->size());
+    QScrollBar *dstBar = (orientation == Qt::Horizontal)
+                             ? ui.scrollArea.at(dstPane)->horizontalScrollBar()
+                             : ui.scrollArea.at(dstPane)->verticalScrollBar();
+    dstBar->setValue(value);
 }
 
 void IIViewer::dragEnterEvent(QDragEnterEvent *event)
@@ -1978,7 +1397,7 @@ void IIViewer::dropEvent(QDropEvent *event)
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     const QPointF dropPt = event->posF();
 #else
-    QPointF dropPt = event->position();
+    const QPointF dropPt = event->position();
 #endif
     if (dropPt.x() < mainWidget_rect.left() || dropPt.x() > mainWidget_rect.right() || dropPt.y() < mainWidget_rect.top() || dropPt.y() > mainWidget_rect.bottom())
     {
@@ -1992,43 +1411,26 @@ void IIViewer::dropEvent(QDropEvent *event)
     auto urlList = mData->urls();
     if (urlList.length() == 1)
     {
-        auto scrollArea0_rect = ui.scrollArea.at(LEFT_IMG_WIDGET)->geometry().translated(mainWidget_rect.topLeft());
-        auto scrollArea1_rect = ui.scrollArea.at(RIGHT_IMG_WIDGET)->geometry().translated(mainWidget_rect.topLeft());
+        const QString fileName0 = urlList.at(0).toLocalFile();
+        if (fileName0.isEmpty())
+        {
+            return;
+        }
+        const auto scrollArea0_rect = ui.scrollArea.at(LEFT_IMG_WIDGET)->geometry().translated(mainWidget_rect.topLeft());
+        const auto scrollArea1_rect = ui.scrollArea.at(RIGHT_IMG_WIDGET)->geometry().translated(mainWidget_rect.topLeft());
         if (scrollArea0_rect.left() < dropPt.x() && dropPt.x() < scrollArea0_rect.right())
         {
-            auto fileName0 = urlList.at(0).toLocalFile();
-            if (fileName0.isEmpty())
-            {
-                return;
-            }
-            loadFile(fileName0, LEFT_IMG_WIDGET); // 这里删除关闭文件监控
-            setTitle();
-            masterScrollarea = ui.scrollArea.at(LEFT_IMG_WIDGET);
-            openedFileWatcher.addPath(fileName0); // 添加新文件监控
-            openedFileLastModifiedTime.at(LEFT_IMG_WIDGET) = QFileInfo(fileName0).lastModified(); // 记录新文件的修改时间
+            openLocalFile(fileName0, LEFT_IMG_WIDGET, true);
         }
         else if (scrollArea1_rect.left() < dropPt.x() && dropPt.x() < scrollArea1_rect.right())
         {
-            auto fileName0 = urlList.at(0).toLocalFile();
-            if (fileName0.isEmpty())
-            {
-                return;
-            }
-            loadFile(fileName0, RIGHT_IMG_WIDGET); // 这里删除关闭文件监控
-            setTitle();
-            masterScrollarea = ui.scrollArea.at(RIGHT_IMG_WIDGET);
-            openedFileWatcher.addPath(fileName0); // 添加新文件监控
-            openedFileLastModifiedTime.at(RIGHT_IMG_WIDGET) = QFileInfo(fileName0).lastModified(); // 记录新文件的修改时间
+            openLocalFile(fileName0, RIGHT_IMG_WIDGET, true);
         }
-        const QFileInfo info(urlList.at(0).toLocalFile());
-        settings.workPath = info.absolutePath();
     }
     else
     {
         QMessageBox::critical(this, tr("error"), tr("At most 1 image!"), QMessageBox::StandardButton::Ok);
     }
-    emit updateExchangeBtnStatus();
-    emit updateZoomLabelStatus();
 }
 
 bool IIViewer::eventFilter(QObject *obj, QEvent *event)
@@ -2045,26 +1447,8 @@ bool IIViewer::eventFilter(QObject *obj, QEvent *event)
     }
     if (obj == ui.mainWidget && event->type() == QEvent::Resize)
     {
-        if (ui.imageLabel.at(LEFT_IMG_WIDGET)->pixMap == nullptr)
-        {
-            const int scrollWidth = ui.scrollArea.at(LEFT_IMG_WIDGET)->geometry().width();
-            const int scrollHeight = ui.scrollArea.at(LEFT_IMG_WIDGET)->geometry().height();
-            const int scrollBarWidth = ui.scrollArea.at(LEFT_IMG_WIDGET)->verticalScrollBar()->width();
-            const int scrollBarHeight = ui.scrollArea.at(LEFT_IMG_WIDGET)->horizontalScrollBar()->height();
-            ui.imageLabelContianer.at(LEFT_IMG_WIDGET)->resize(scrollWidth - scrollBarWidth, scrollHeight - scrollBarHeight);
-            ui.imageLabelContianer.at(LEFT_IMG_WIDGET)->layout()->setContentsMargins(0, 0, 0, 0);
-        }
-
-        if (ui.imageLabel.at(RIGHT_IMG_WIDGET)->pixMap == nullptr)
-        {
-            const int scrollWidth = ui.scrollArea.at(RIGHT_IMG_WIDGET)->geometry().width();
-            const int scrollHeight = ui.scrollArea.at(RIGHT_IMG_WIDGET)->geometry().height();
-            const int scrollBarWidth = ui.scrollArea.at(RIGHT_IMG_WIDGET)->verticalScrollBar()->width();
-            const int scrollBarHeight = ui.scrollArea.at(RIGHT_IMG_WIDGET)->horizontalScrollBar()->height();
-            ui.imageLabelContianer.at(RIGHT_IMG_WIDGET)->resize(scrollWidth - scrollBarWidth, scrollHeight - scrollBarHeight);
-            ui.imageLabelContianer.at(RIGHT_IMG_WIDGET)->layout()->setContentsMargins(0, 0, 0, 0);
-        }
-        //        return true;
+        resetEmptyContainerSize(LEFT_IMG_WIDGET);
+        resetEmptyContainerSize(RIGHT_IMG_WIDGET);
     }
 
     return QMainWindow::eventFilter(obj, event);

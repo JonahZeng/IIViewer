@@ -57,7 +57,7 @@ void ImgDiffReportDlg::setReportInfo(const QString& info)
 {
     const QStringList lines = info.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
     const QString comparisonSeparator = QStringLiteral(" <------> ");
-    const int separatorIndex = lines.isEmpty() ? -1 : lines.first().indexOf(comparisonSeparator);
+    const int separatorIndex = lines.isEmpty() ? -1 : static_cast<int>(lines.first().indexOf(comparisonSeparator));
     if (separatorIndex < 0)
     {
         reportView->setPlainText(info);

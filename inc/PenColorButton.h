@@ -11,7 +11,6 @@ class PenColorButton final : public QPushButton
 
 public:
     explicit PenColorButton(QWidget *parent = nullptr);
-    ~PenColorButton() override = default;
 
     [[nodiscard]] qreal pressScale() const;
     void setPressScale(qreal scale);

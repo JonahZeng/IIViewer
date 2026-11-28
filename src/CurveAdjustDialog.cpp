@@ -177,9 +177,150 @@ void CurveAdjustDialog::updateCurveFromChart()
 {
     for (int i = 0; i < 9; i++)
     {
-        m_rgbCurve[i].setY(m_chart->m_currentSpSeries->at(i).y());
+        m_rgbCurve[i].setY(static_cast<int>(m_chart->m_currentSpSeries->at(i).y()));
     }
 }
+
+namespace
+{
+template <bool HighBit>
+inline uint8_t lookupCurveLut(const std::array<uint32_t, 257> &lut, uint32_t val, int shift, uint32_t step)
+{
+    if constexpr (!HighBit)
+    {
+        return static_cast<uint8_t>(lut[val]);
+    }
+    else
+    {
+        const uint32_t idx0 = val >> shift;
+        const uint32_t idx1 = qMin(idx0 + 1U, 256U);
+        const uint32_t delta = val - (idx0 << shift);
+        return static_cast<uint8_t>((lut[idx0] * (step - delta) + lut[idx1] * delta) >> shift);
+    }
+}
+
+template <bool HighBit, typename T>
+inline uint8_t downshiftChroma(T val, int shift)
+{
+    if constexpr (!HighBit)
+    {
+        return static_cast<uint8_t>(val);
+    }
+    else
+    {
+        return static_cast<uint8_t>(val >> shift);
+    }
+}
+
+template <typename T, bool HighBit>
+void applyGrayscaleCurve(const T *srcImg, QImage *dispImage, const std::array<uint32_t, 257> &lut, int shift, uint32_t step)
+{
+    const int imgW = dispImage->width();
+    const int imgH = dispImage->height();
+    for (int y = 0; y < imgH; y++)
+    {
+        const size_t rowBase = static_cast<size_t>(y) * imgW;
+        for (int x = 0; x < imgW; x++)
+        {
+            const uint8_t outGray = lookupCurveLut<HighBit>(lut, srcImg[rowBase + x], shift, step);
+            dispImage->setPixel(x, y, qRgb(outGray, outGray, outGray));
+        }
+    }
+}
+
+template <typename T, bool HighBit>
+void applyInterleavedRgbCurve(const T *srcImg, QImage *dispImage, const std::array<uint32_t, 257> &lut, int shift, uint32_t step)
+{
+    const int imgW = dispImage->width();
+    const int imgH = dispImage->height();
+    for (int y = 0; y < imgH; y++)
+    {
+        const size_t rowBase = static_cast<size_t>(y) * imgW * 3;
+        for (int x = 0; x < imgW; x++)
+        {
+            const size_t base = rowBase + static_cast<size_t>(x) * 3;
+            const uint8_t outR = lookupCurveLut<HighBit>(lut, srcImg[base + 0], shift, step);
+            const uint8_t outG = lookupCurveLut<HighBit>(lut, srcImg[base + 1], shift, step);
+            const uint8_t outB = lookupCurveLut<HighBit>(lut, srcImg[base + 2], shift, step);
+            dispImage->setPixel(x, y, qRgb(outR, outG, outB));
+        }
+    }
+}
+
+template <typename T, bool HighBit>
+void applyYuvCurve(const T *srcImg, QImage *dispImage, YuvType yuvType, const std::array<uint32_t, 257> &lut, int shift, uint32_t step)
+{
+    if (yuvType == YuvType::YUV400)
+    {
+        applyGrayscaleCurve<T, HighBit>(srcImg, dispImage, lut, shift, step);
+        return;
+    }
+
+    const int imgW = dispImage->width();
+    const int imgH = dispImage->height();
+    const size_t planeSize = static_cast<size_t>(imgH) * imgW;
+    const int entirpixperline = static_cast<int>(dispImage->bytesPerLine() / 3);
+    unsigned char *bufferShow = dispImage->bits();
+
+    std::unique_ptr<uint8_t[]> yuvBuf8b;
+    if (yuvType == YuvType::YUV420_NV12 || yuvType == YuvType::YUV420_NV21 ||
+        yuvType == YuvType::YUV420P_YU12 || yuvType == YuvType::YUV420P_YV12)
+    {
+        yuvBuf8b.reset(new uint8_t[planeSize * 3 / 2]);
+        for (size_t i = 0; i < planeSize; i++)
+        {
+            yuvBuf8b[i] = lookupCurveLut<HighBit>(lut, srcImg[i], shift, step);
+        }
+        const size_t chromaSize = planeSize / 2;
+        for (size_t i = 0; i < chromaSize; i++)
+        {
+            yuvBuf8b[planeSize + i] = downshiftChroma<HighBit>(srcImg[planeSize + i], shift);
+        }
+    }
+    else if (yuvType == YuvType::YUV422_UYVY || yuvType == YuvType::YUV422_YUYV)
+    {
+        const size_t totalSamples = planeSize * 2;
+        const size_t yOff = (yuvType == YuvType::YUV422_UYVY) ? 1 : 0;
+        const size_t uvOff = 1 - yOff;
+        yuvBuf8b.reset(new uint8_t[totalSamples]);
+        for (size_t i = 0; i < totalSamples; i += 2)
+        {
+            yuvBuf8b[i + yOff] = lookupCurveLut<HighBit>(lut, srcImg[i + yOff], shift, step);
+            yuvBuf8b[i + uvOff] = downshiftChroma<HighBit>(srcImg[i + uvOff], shift);
+        }
+    }
+    else if (yuvType == YuvType::YUV444_INTERLEAVE)
+    {
+        const size_t totalSamples = planeSize * 3;
+        yuvBuf8b.reset(new uint8_t[totalSamples]);
+        for (size_t i = 0; i < totalSamples; i += 3)
+        {
+            yuvBuf8b[i + 0] = lookupCurveLut<HighBit>(lut, srcImg[i + 0], shift, step);
+            yuvBuf8b[i + 1] = downshiftChroma<HighBit>(srcImg[i + 1], shift);
+            yuvBuf8b[i + 2] = downshiftChroma<HighBit>(srcImg[i + 2], shift);
+        }
+    }
+    else if (yuvType == YuvType::YUV444_PLANAR)
+    {
+        yuvBuf8b.reset(new uint8_t[planeSize * 3]);
+        for (size_t i = 0; i < planeSize; i++)
+        {
+            yuvBuf8b[i] = lookupCurveLut<HighBit>(lut, srcImg[i], shift, step);
+        }
+        const size_t chromaSize = planeSize * 2;
+        for (size_t i = 0; i < chromaSize; i++)
+        {
+            yuvBuf8b[planeSize + i] = downshiftChroma<HighBit>(srcImg[planeSize + i], shift);
+        }
+    }
+    else
+    {
+        return;
+    }
+
+    convertYUV2RGB888(yuvBuf8b.get(), bufferShow, 8, imgW, imgH, yuvType, entirpixperline);
+}
+} // namespace
 
 void CurveAdjustDialog::applyCurveToImage()
 {
@@ -187,439 +328,62 @@ void CurveAdjustDialog::applyCurveToImage()
     // 2. 获取m_dispImage size
     // 3. 根据m_rgbCurve插值出完整的x-->y映射lut
     // 4. 像素索引x获得y
-    int img_w = m_dispImage->width();
-    int img_h = m_dispImage->height();
+    const int img_w = m_dispImage->width();
+    const int img_h = m_dispImage->height();
     calculateSplineLutFromCurve();
+
+    const int shift = m_srcImgBits > 8 ? (m_srcImgBits - 8) : 0;
+    const uint32_t step = 1U << shift;
 
     if (m_originImgType == OpenedImageType::NORMAL_IMG)
     {
-        QImage *src_img = reinterpret_cast<QImage *>(m_originalImage);
+        const QImage *src_img = reinterpret_cast<const QImage *>(m_originalImage);
         for (int y = 0; y < img_h; y++)
         {
             for (int x = 0; x < img_w; x++)
             {
-                QRgb rgb = src_img->pixel(x, y);
-                m_dispImage->setPixel(x, y, qRgb(srcToDispLut[qRed(rgb)], srcToDispLut[qGreen(rgb)], srcToDispLut[qBlue(rgb)]));
+                const QRgb rgb = src_img->pixel(x, y);
+                m_dispImage->setPixel(x, y, qRgb(static_cast<int>(srcToDispLut[qRed(rgb)]),
+                                                 static_cast<int>(srcToDispLut[qGreen(rgb)]),
+                                                 static_cast<int>(srcToDispLut[qBlue(rgb)])));
             }
         }
     }
-    else if (m_originImgType == OpenedImageType::PGM_IMG && m_srcImgBits <= 8)
+    else if (m_originImgType == OpenedImageType::PGM_IMG || m_originImgType == OpenedImageType::RAW_IMG)
     {
-        uint8_t *src_img = reinterpret_cast<uint8_t *>(m_originalImage);
-        for (int y = 0; y < img_h; y++)
+        if (m_srcImgBits <= 8)
         {
-            for (int x = 0; x < img_w; x++)
-            {
-                uint8_t gray = src_img[y * img_w + x];
-                m_dispImage->setPixel(x, y, qRgb(srcToDispLut[gray], srcToDispLut[gray], srcToDispLut[gray]));
-            }
+            applyGrayscaleCurve<uint8_t, false>(reinterpret_cast<const uint8_t *>(m_originalImage), m_dispImage, srcToDispLut, 0, 1U);
+        }
+        else if (m_srcImgBits <= 16)
+        {
+            applyGrayscaleCurve<uint16_t, true>(reinterpret_cast<const uint16_t *>(m_originalImage), m_dispImage, srcToDispLut, shift, step);
+        }
+        else if (m_originImgType == OpenedImageType::RAW_IMG && m_srcImgBits <= 28)
+        {
+            applyGrayscaleCurve<uint32_t, true>(reinterpret_cast<const uint32_t *>(m_originalImage), m_dispImage, srcToDispLut, shift, step);
         }
     }
-    else if(m_originImgType == OpenedImageType::PGM_IMG && m_srcImgBits > 8)
+    else if (m_originImgType == OpenedImageType::PNM_IMG)
     {
-        uint16_t step = 1 << (m_srcImgBits - 8);
-        uint16_t* src_img = reinterpret_cast<uint16_t*>(m_originalImage);
-        for (int y = 0; y < img_h; y++)
+        if (m_srcImgBits <= 8)
         {
-            for (int x = 0; x < img_w; x++)
-            {
-                uint16_t gray = src_img[y * img_w + x];
-                uint16_t idx0 = gray >> (m_srcImgBits - 8);
-                uint16_t idx1 = qMin(idx0 + 1, 256);
-                uint16_t delta = gray - (idx0 << (m_srcImgBits - 8));
-
-                uint8_t out_gray = static_cast<uint8_t>(((uint32_t)srcToDispLut[idx0] * (step - delta) + (uint32_t)srcToDispLut[idx1] * delta) >> (m_srcImgBits - 8));
-                m_dispImage->setPixel(x, y, qRgb(out_gray, out_gray, out_gray));
-            }
+            applyInterleavedRgbCurve<uint8_t, false>(reinterpret_cast<const uint8_t *>(m_originalImage), m_dispImage, srcToDispLut, 0, 1U);
+        }
+        else if (m_srcImgBits <= 16)
+        {
+            applyInterleavedRgbCurve<uint16_t, true>(reinterpret_cast<const uint16_t *>(m_originalImage), m_dispImage, srcToDispLut, shift, step);
         }
     }
-    else if(m_originImgType == OpenedImageType::PNM_IMG && m_srcImgBits <= 8)
+    else if (m_originImgType == OpenedImageType::YUV_IMG)
     {
-        uint8_t* src_img = reinterpret_cast<uint8_t*>(m_originalImage);
-        for (int y = 0; y < img_h; y++)
+        if (m_srcImgBits <= 8)
         {
-            for (int x = 0, x_j = 0; x < img_w * 3; x++, x_j++)
-            {
-                uint8_t red = src_img[y * img_w * 3 + x];
-                uint8_t green = src_img[y * img_w * 3 + x + 1];
-                uint8_t blue = src_img[y * img_w * 3 + x + 2];
-                m_dispImage->setPixel(x_j, y, qRgb(srcToDispLut[red], srcToDispLut[green], srcToDispLut[blue]));
-            }
+            applyYuvCurve<uint8_t, false>(reinterpret_cast<const uint8_t *>(m_originalImage), m_dispImage, m_yuvType, srcToDispLut, 0, 1U);
         }
-    }
-    else if(m_originImgType == OpenedImageType::PNM_IMG && m_srcImgBits <= 16)
-    {
-        uint16_t step = 1 << (m_srcImgBits - 8);
-        uint16_t idx0 = 0, idx1 = 0, delta = 0;
-        uint8_t out_red = 0, out_green = 0, out_blue = 0;
-        uint16_t* src_img = reinterpret_cast<uint16_t*>(m_originalImage);
-        for (int y = 0; y < img_h; y++)
+        else if (m_srcImgBits <= 16)
         {
-            for (int x = 0, x_j = 0; x < img_w * 3; x += 3, x_j += 1)
-            {
-                uint16_t red = src_img[y * img_w * 3 + x];
-                idx0 = red >> (m_srcImgBits - 8);
-                idx1 = qMin(idx0 + 1, 256);
-                delta = red - (idx0 << (m_srcImgBits - 8));
-                out_red = static_cast<uint8_t>(((uint32_t)srcToDispLut[idx0] * (step - delta) + (uint32_t)srcToDispLut[idx1] * delta) >> (m_srcImgBits - 8));
-
-                uint16_t green = src_img[y * img_w * 3 + x + 1];
-                idx0 = green >> (m_srcImgBits - 8);
-                idx1 = qMin(idx0 + 1, 256);
-                delta = green - (idx0 << (m_srcImgBits - 8));
-                out_green = static_cast<uint8_t>(((uint32_t)srcToDispLut[idx0] * (step - delta) + (uint32_t)srcToDispLut[idx1] * delta) >> (m_srcImgBits - 8));
-
-                uint16_t blue = src_img[y * img_w * 3 + x + 2];
-                idx0 = blue >> (m_srcImgBits - 8);
-                idx1 = qMin(idx0 + 1, 256);
-                delta = blue - (idx0 << (m_srcImgBits - 8));
-                out_blue = static_cast<uint8_t>(((uint32_t)srcToDispLut[idx0] * (step - delta) + (uint32_t)srcToDispLut[idx1] * delta) >> (m_srcImgBits - 8));
-
-                m_dispImage->setPixel(x_j, y, qRgb(out_red, out_green, out_blue));
-            }
-        }
-    }
-    else if(m_originImgType == OpenedImageType::RAW_IMG && m_srcImgBits <= 8)
-    {
-        uint8_t* src_img = reinterpret_cast<uint8_t*>(m_originalImage);
-        for (int y = 0; y < img_h; y++)
-        {
-            for (int x = 0; x < img_w; x++)
-            {
-                uint8_t gray = src_img[y * img_w + x];
-                m_dispImage->setPixel(x, y, qRgb(srcToDispLut[gray], srcToDispLut[gray], srcToDispLut[gray]));
-            }
-        }
-    }
-    else if(m_originImgType == OpenedImageType::RAW_IMG && m_srcImgBits <= 16)
-    {
-        uint16_t step = 1 << (m_srcImgBits - 8);
-        uint16_t* src_img = reinterpret_cast<uint16_t*>(m_originalImage);
-        for (int y = 0; y < img_h; y++)
-        {
-            for (int x = 0; x < img_w; x++)
-            {
-                uint16_t gray = src_img[y * img_w + x];
-                uint16_t idx0 = gray >> (m_srcImgBits - 8);
-                uint16_t idx1 = qMin(idx0 + 1, 256);
-                uint16_t delta = gray - (idx0 << (m_srcImgBits - 8));
-
-                uint8_t out_gray = static_cast<uint8_t>(((uint32_t)srcToDispLut[idx0] * (step - delta) + (uint32_t)srcToDispLut[idx1] * delta) >> (m_srcImgBits - 8));
-                m_dispImage->setPixel(x, y, qRgb(out_gray, out_gray, out_gray));
-            }
-        }
-    }
-    else if(m_originImgType == OpenedImageType::RAW_IMG && m_srcImgBits <= 28)
-    {
-        uint32_t step = 1 << (m_srcImgBits - 8);
-        uint32_t* src_img = reinterpret_cast<uint32_t*>(m_originalImage);
-        for (int y = 0; y < img_h; y++)
-        {
-            for (int x = 0; x < img_w; x++)
-            {
-                uint32_t gray = src_img[y * img_w + x];
-                uint32_t idx0 = gray >> (m_srcImgBits - 8);
-                uint32_t idx1 = qMin(idx0 + 1u, 256u);
-                uint32_t delta = gray - (idx0 << (m_srcImgBits - 8));
-
-                uint8_t out_gray = static_cast<uint8_t>(((uint32_t)srcToDispLut[idx0] * (step - delta) + (uint32_t)srcToDispLut[idx1] * delta) >> (m_srcImgBits - 8));
-                m_dispImage->setPixel(x, y, qRgb(out_gray, out_gray, out_gray));
-            }
-        }
-    }
-    else if(m_originImgType == OpenedImageType::YUV_IMG && m_srcImgBits <= 8)
-    {
-        uint8_t* src_img = reinterpret_cast<uint8_t*>(m_originalImage);
-        if(m_yuvType == YuvType::YUV400)
-        {
-            for (int y = 0; y < img_h; y++)
-            {
-                for (int x = 0; x < img_w; x++)
-                {
-                    uint8_t gray = src_img[y * img_w + x];
-                    m_dispImage->setPixel(x, y, qRgb(srcToDispLut[gray], srcToDispLut[gray], srcToDispLut[gray]));
-                }
-            }
-        }
-        else if(m_yuvType == YuvType::YUV420_NV12 || m_yuvType == YuvType::YUV420_NV21 || m_yuvType == YuvType::YUV420P_YU12 || m_yuvType == YuvType::YUV420P_YV12)
-        {
-            int entirpixperline = m_dispImage->bytesPerLine() / 3;
-            unsigned char *bufferShow = m_dispImage->bits();
-
-            std::unique_ptr<uint8_t[]> yuv_buf_8b(new uint8_t[img_h * img_w * 3 / 2]);
-
-            for (int y = 0; y < img_h; y++)
-            {
-                for (int x = 0; x < img_w; x++)
-                {
-                    yuv_buf_8b[y * img_w + x] = srcToDispLut[src_img[y * img_w + x]];
-                }
-            }
-
-            for (int y = 0; y < img_h / 2; y++)
-            {
-                for (int x = 0; x < img_w; x++)
-                {
-                    yuv_buf_8b[img_h * img_w + y * img_w + x] = src_img[img_h * img_w + y * img_w + x] >> (m_srcImgBits - 8);
-                }
-            }
-
-            convertYUV2RGB888(yuv_buf_8b.get(), bufferShow, 8, img_w, img_h, m_yuvType, entirpixperline);
-        }
-        else if(m_yuvType == YuvType::YUV422_UYVY)
-        {
-            int entirpixperline = m_dispImage->bytesPerLine() / 3;
-            unsigned char *bufferShow = m_dispImage->bits();
-
-            std::unique_ptr<uint8_t[]> yuv_buf_8b(new uint8_t[img_h * img_w * 2]);
-
-            for (int y = 0; y < img_h; y++)
-            {
-                for (int x = 1; x < img_w * 2; x += 2)
-                {
-                    yuv_buf_8b[y * img_w * 2 + x] = srcToDispLut[src_img[y * img_w * 2 + x]];
-                }
-            }
-
-            for (int y = 0; y < img_h; y++)
-            {
-                for (int x = 0; x < img_w * 2; x += 2)
-                {
-                    yuv_buf_8b[y * img_w * 2 + x] = src_img[y * img_w * 2 + x] >> (m_srcImgBits - 8);
-                }
-            }
-
-            convertYUV2RGB888(yuv_buf_8b.get(), bufferShow, 8, img_w, img_h, m_yuvType, entirpixperline);
-        }
-        else if(m_yuvType == YuvType::YUV422_YUYV)
-        {
-            int entirpixperline = m_dispImage->bytesPerLine() / 3;
-            unsigned char *bufferShow = m_dispImage->bits();
-
-            std::unique_ptr<uint8_t[]> yuv_buf_8b(new uint8_t[img_h * img_w * 2]);
-
-            for (int y = 0; y < img_h; y++)
-            {
-                for (int x = 0; x < img_w * 2; x += 2)
-                {
-                    yuv_buf_8b[y * img_w * 2 + x] = srcToDispLut[src_img[y * img_w * 2 + x]];
-                }
-            }
-
-            for (int y = 0; y < img_h; y++)
-            {
-                for (int x = 1; x < img_w * 2; x += 2)
-                {
-                    yuv_buf_8b[y * img_w * 2 + x] = src_img[y * img_w * 2 + x] >> (m_srcImgBits - 8);
-                }
-            }
-
-            convertYUV2RGB888(yuv_buf_8b.get(), bufferShow, 8, img_w, img_h, m_yuvType, entirpixperline);
-        }
-        else if(m_yuvType == YuvType::YUV444_INTERLEAVE)
-        {
-            int entirpixperline = m_dispImage->bytesPerLine() / 3;
-            unsigned char *bufferShow = m_dispImage->bits();
-
-            std::unique_ptr<uint8_t[]> yuv_buf_8b(new uint8_t[img_h * img_w * 3]);
-
-            for (int y = 0; y < img_h; y++)
-            {
-                for (int x = 0; x < img_w * 3; x += 3)
-                {
-                    yuv_buf_8b[y * img_w * 3 + x] = srcToDispLut[src_img[y * img_w * 3 + x]];
-                    yuv_buf_8b[y * img_w * 3 + x + 1] = src_img[y * img_w * 3 + x + 1] >> (m_srcImgBits - 8);
-                    yuv_buf_8b[y * img_w * 3 + x + 2] = src_img[y * img_w * 3 + x + 2] >> (m_srcImgBits - 8);
-                }
-            }
-
-            convertYUV2RGB888(yuv_buf_8b.get(), bufferShow, 8, img_w, img_h, m_yuvType, entirpixperline);
-        }
-        else if(m_yuvType == YuvType::YUV444_PLANAR)
-        {
-            int entirpixperline = m_dispImage->bytesPerLine() / 3;
-            unsigned char *bufferShow = m_dispImage->bits();
-
-            std::unique_ptr<uint8_t[]> yuv_buf_8b(new uint8_t[img_h * img_w * 3]);
-
-            for (int y = 0; y < img_h; y++)
-            {
-                for (int x = 0; x < img_w; x += 1)
-                {
-                    yuv_buf_8b[y * img_w + x] = srcToDispLut[src_img[y * img_w + x]];
-                }
-            }
-
-            for (int y = 0; y < img_h; y++)
-            {
-                for (int x = 0; x < img_w * 2; x++)
-                {
-                    yuv_buf_8b[img_h * img_w + y * img_w * 2 + x] = src_img[img_h * img_w + y * img_w * 2 + x] >> (m_srcImgBits - 8);
-                }
-            }
-
-            convertYUV2RGB888(yuv_buf_8b.get(), bufferShow, 8, img_w, img_h, m_yuvType, entirpixperline);
-        }
-    }
-    else if(m_originImgType == OpenedImageType::YUV_IMG && m_srcImgBits <= 16)
-    {
-        uint16_t step = 1 << (m_srcImgBits - 8);
-        uint16_t* src_img = reinterpret_cast<uint16_t*>(m_originalImage);
-        if(m_yuvType == YuvType::YUV400)
-        {
-            for (int y = 0; y < img_h; y++)
-            {
-                for (int x = 0; x < img_w; x++)
-                {
-                    uint16_t gray = src_img[y * img_w + x];
-                    uint16_t idx0 = gray >> (m_srcImgBits - 8);
-                    uint16_t idx1 = qMin(idx0 + 1, 256);
-                    uint16_t delta = gray - (idx0 << (m_srcImgBits - 8));
-
-                    uint8_t out_gray = static_cast<uint8_t>(((uint32_t)srcToDispLut[idx0] * (step - delta) + (uint32_t)srcToDispLut[idx1] * delta) >> (m_srcImgBits - 8));
-                    m_dispImage->setPixel(x, y, qRgb(out_gray, out_gray, out_gray));
-                }
-            }
-        }
-        else if(m_yuvType == YuvType::YUV420_NV12 || m_yuvType == YuvType::YUV420_NV21 || m_yuvType == YuvType::YUV420P_YU12 || m_yuvType == YuvType::YUV420P_YV12)
-        {
-            int entirpixperline = m_dispImage->bytesPerLine() / 3;
-            unsigned char *bufferShow = m_dispImage->bits();
-
-            std::unique_ptr<uint8_t[]> yuv_buf_8b(new uint8_t[img_h * img_w * 3 / 2]);
-
-            for (int y = 0; y < img_h; y++)
-            {
-                for (int x = 0; x < img_w; x++)
-                {
-                    uint16_t gray = src_img[y * img_w + x];
-                    uint16_t idx0 = gray >> (m_srcImgBits - 8);
-                    uint16_t idx1 = qMin(idx0 + 1, 256);
-                    uint16_t delta = gray - (idx0 << (m_srcImgBits - 8));
-                    yuv_buf_8b[y * img_w + x] = static_cast<uint8_t>(((uint32_t)srcToDispLut[idx0] * (step - delta) + (uint32_t)srcToDispLut[idx1] * delta) >> (m_srcImgBits - 8));
-                }
-            }
-
-            for (int y = 0; y < img_h / 2; y++)
-            {
-                for (int x = 0; x < img_w; x++)
-                {
-                    yuv_buf_8b[img_h * img_w + y * img_w + x] = src_img[img_h * img_w + y * img_w + x] >> (m_srcImgBits - 8);
-                }
-            }
-
-            convertYUV2RGB888(yuv_buf_8b.get(), bufferShow, 8, img_w, img_h, m_yuvType, entirpixperline);
-        }
-        else if(m_yuvType == YuvType::YUV422_UYVY)
-        {
-            int entirpixperline = m_dispImage->bytesPerLine() / 3;
-            unsigned char *bufferShow = m_dispImage->bits();
-
-            std::unique_ptr<uint8_t[]> yuv_buf_8b(new uint8_t[img_h * img_w * 2]);
-
-            for (int y = 0; y < img_h; y++)
-            {
-                for (int x = 1; x < img_w * 2; x += 2)
-                {
-                    uint16_t gray = src_img[y * img_w * 2 + x];
-                    uint16_t idx0 = gray >> (m_srcImgBits - 8);
-                    uint16_t idx1 = qMin(idx0 + 1, 256);
-                    uint16_t delta = gray - (idx0 << (m_srcImgBits - 8));
-                    yuv_buf_8b[y * img_w * 2 + x] = static_cast<uint8_t>(((uint32_t)srcToDispLut[idx0] * (step - delta) + (uint32_t)srcToDispLut[idx1] * delta) >> (m_srcImgBits - 8));
-                }
-            }
-
-            for (int y = 0; y < img_h; y++)
-            {
-                for (int x = 0; x < img_w * 2; x += 2)
-                {
-                    yuv_buf_8b[y * img_w * 2 + x] = src_img[y * img_w * 2 + x] >> (m_srcImgBits - 8);
-                }
-            }
-
-            convertYUV2RGB888(yuv_buf_8b.get(), bufferShow, 8, img_w, img_h, m_yuvType, entirpixperline);
-        }
-        else if(m_yuvType == YuvType::YUV422_YUYV)
-        {
-            int entirpixperline = m_dispImage->bytesPerLine() / 3;
-            unsigned char *bufferShow = m_dispImage->bits();
-
-            std::unique_ptr<uint8_t[]> yuv_buf_8b(new uint8_t[img_h * img_w * 2]);
-
-            for (int y = 0; y < img_h; y++)
-            {
-                for (int x = 0; x < img_w * 2; x += 2)
-                {
-                    uint16_t gray = src_img[y * img_w * 2 + x];
-                    uint16_t idx0 = gray >> (m_srcImgBits - 8);
-                    uint16_t idx1 = qMin(idx0 + 1, 256);
-                    uint16_t delta = gray - (idx0 << (m_srcImgBits - 8));
-                    yuv_buf_8b[y * img_w * 2 + x] = static_cast<uint8_t>(((uint32_t)srcToDispLut[idx0] * (step - delta) + (uint32_t)srcToDispLut[idx1] * delta) >> (m_srcImgBits - 8));
-                }
-            }
-
-            for (int y = 0; y < img_h; y++)
-            {
-                for (int x = 1; x < img_w * 2; x += 2)
-                {
-                    yuv_buf_8b[y * img_w * 2 + x] = src_img[y * img_w * 2 + x] >> (m_srcImgBits - 8);
-                }
-            }
-
-            convertYUV2RGB888(yuv_buf_8b.get(), bufferShow, 8, img_w, img_h, m_yuvType, entirpixperline);
-        }
-        else if(m_yuvType == YuvType::YUV444_INTERLEAVE)
-        {
-            int entirpixperline = m_dispImage->bytesPerLine() / 3;
-            unsigned char *bufferShow = m_dispImage->bits();
-
-            std::unique_ptr<uint8_t[]> yuv_buf_8b(new uint8_t[img_h * img_w * 3]);
-
-            for (int y = 0; y < img_h; y++)
-            {
-                for (int x = 0; x < img_w * 3; x += 3)
-                {
-                    uint16_t gray = src_img[y * img_w * 3 + x];
-                    uint16_t idx0 = gray >> (m_srcImgBits - 8);
-                    uint16_t idx1 = qMin(idx0 + 1, 256);
-                    uint16_t delta = gray - (idx0 << (m_srcImgBits - 8));
-                    yuv_buf_8b[y * img_w * 3 + x] = static_cast<uint8_t>(((uint32_t)srcToDispLut[idx0] * (step - delta) + (uint32_t)srcToDispLut[idx1] * delta) >> (m_srcImgBits - 8));
-
-                    yuv_buf_8b[y * img_w * 3 + x + 1] = src_img[y * img_w * 3 + x + 1] >> (m_srcImgBits - 8);
-                    yuv_buf_8b[y * img_w * 3 + x + 2] = src_img[y * img_w * 3 + x + 2] >> (m_srcImgBits - 8);
-                }
-            }
-
-            convertYUV2RGB888(yuv_buf_8b.get(), bufferShow, 8, img_w, img_h, m_yuvType, entirpixperline);
-        }
-        else if(m_yuvType == YuvType::YUV444_PLANAR)
-        {
-            int entirpixperline = m_dispImage->bytesPerLine() / 3;
-            unsigned char *bufferShow = m_dispImage->bits();
-
-            std::unique_ptr<uint8_t[]> yuv_buf_8b(new uint8_t[img_h * img_w * 3]);
-
-            for (int y = 0; y < img_h; y++)
-            {
-                for (int x = 0; x < img_w; x += 1)
-                {
-                    uint16_t gray = src_img[y * img_w + x];
-                    uint16_t idx0 = gray >> (m_srcImgBits - 8);
-                    uint16_t idx1 = qMin(idx0 + 1, 256);
-                    uint16_t delta = gray - (idx0 << (m_srcImgBits - 8));
-                    yuv_buf_8b[y * img_w + x] = static_cast<uint8_t>(((uint32_t)srcToDispLut[idx0] * (step - delta) + (uint32_t)srcToDispLut[idx1] * delta) >> (m_srcImgBits - 8));
-                }
-            }
-
-            for (int y = 0; y < img_h; y++)
-            {
-                for (int x = 0; x < img_w * 2; x++)
-                {
-                    yuv_buf_8b[img_h * img_w + y * img_w * 2 + x] = src_img[img_h * img_w + y * img_w * 2 + x] >> (m_srcImgBits - 8);
-                }
-            }
-
-            convertYUV2RGB888(yuv_buf_8b.get(), bufferShow, 8, img_w, img_h, m_yuvType, entirpixperline);
+            applyYuvCurve<uint16_t, true>(reinterpret_cast<const uint16_t *>(m_originalImage), m_dispImage, m_yuvType, srcToDispLut, shift, step);
         }
     }
 }
@@ -678,11 +442,11 @@ void CurveAdjustDialog::calculateSplineLutFromCurve()
     // std::sort(points.begin(), points.end(), 
     //           [](const QPointF& a, const QPointF& b) { return a.x() < b.x(); });
 
-    const int n = points.size();
+    const int n = static_cast<int>(points.size());
     if (n < 2)
     {
         // Not enough points for spline, use linear mapping
-        uint32_t step = (1 << m_srcImgBits) / 256;
+        const uint32_t step = (1U << m_srcImgBits) / 256U;
         for (int i = 0; i < 256; i++)
         {
             srcToDispLut[i] = i * step;
@@ -749,11 +513,11 @@ void CurveAdjustDialog::calculateSplineLutFromCurve()
     }
 
     // Populate srcToDispLut using spline interpolation
-    uint32_t max_input = (1 << m_srcImgBits) - 1;
+    const uint32_t max_input = (1U << m_srcImgBits) - 1U;
     
     for (int i = 0; i < 257; i++)
     {
-        double x = i < 256 ? static_cast<double>(i) * (max_input + 1) / 256.0 : max_input;
+        const double x = i < 256 ? static_cast<double>(i) * (max_input + 1) / 256.0 : max_input;
         
         // Find the segment that contains x
         int segment = 0;
@@ -777,7 +541,7 @@ void CurveAdjustDialog::calculateSplineLutFromCurve()
         }
         
         // Evaluate cubic spline: S(x) = a + b*(x-x_i) + c*(x-x_i)^2 + d*(x-x_i)^3
-        double dx = x - points[segment].x();
+        const double dx = x - points[segment].x();
         double y = points[segment].y() + 
                    b[segment] * dx + 
                    c[segment] * dx * dx + 

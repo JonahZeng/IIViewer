@@ -3,29 +3,331 @@
 #include "IconResource.h"
 #include "ImgDiffReportDlg.h"
 #include <QMessageBox>
+#include <algorithm>
+#include <cstdint>
 
+namespace
+{
 struct ImgDiffResult
 {
     QString report;
-    QPoint maxDiffPos;
+    QPoint maxDiffPos{-1, -1};
 };
 
-void IIViewer::updateExchangeBtn()
+struct DiffStats
 {
-    if (ui.imageLabel.at(0)->openedImgType != UNKNOW_IMG && ui.imageLabel.at(1)->openedImgType != UNKNOW_IMG)
+    quint64 sum = 0;
+    quint32 maxDiff = 0;
+    quint32 minDiff = 0;
+    QPoint maxPos{-1, -1};
+
+    explicit DiffStats(quint32 initMin) : minDiff(initMin) {}
+
+    void update(quint32 diff, int x, int y)
     {
-        ui.exchangeAreaPreviewBtn->setEnabled(true);
-        ui.imageDiffInfoBtn->setEnabled(true);
+        if (diff > maxDiff)
+        {
+            maxDiff = diff;
+            maxPos = QPoint(x, y);
+        }
+        minDiff = std::min(minDiff, diff);
+        sum += diff;
+    }
+
+    [[nodiscard]] QString format(const QString &prefix, qint64 count) const
+    {
+        return QString("%1max diff:%2 @ [%5, %6], min diff:%3, mean diff:%4\n")
+            .arg(prefix)
+            .arg(maxDiff)
+            .arg(minDiff)
+            .arg(static_cast<qreal>(sum) / static_cast<qreal>(count))
+            .arg(maxPos.y())
+            .arg(maxPos.x());
+    }
+};
+
+inline quint32 absDiff(unsigned int a, unsigned int b)
+{
+    return a > b ? (a - b) : (b - a);
+}
+
+inline quint32 maxValueForBits(int bits)
+{
+    return bits >= 32 ? UINT32_MAX : ((1U << bits) - 1U);
+}
+
+void fillImageInfoForPane(ImgInfoDlg &dlg, const QString &imgName, const QSize &imgSize, const ImageWidget *widget, bool isLeft)
+{
+    if (imgName.endsWith("raw", Qt::CaseInsensitive))
+    {
+        dlg.setImgInfo(imgName, imgSize, widget->rawBayerType, YUV_UNKNOW, widget->rawDataBit, isLeft);
+    }
+    else if (imgName.endsWith("pnm", Qt::CaseInsensitive))
+    {
+        dlg.setImgInfo(imgName, imgSize, BAYER_UNKNOW, YUV_UNKNOW, widget->pnmDataBit, isLeft);
+    }
+    else if (imgName.endsWith("pgm", Qt::CaseInsensitive))
+    {
+        dlg.setImgInfo(imgName, imgSize, BAYER_UNKNOW, YUV_UNKNOW, widget->pgmDataBit, isLeft);
+    }
+    else if (imgName.endsWith("yuv", Qt::CaseInsensitive))
+    {
+        dlg.setImgInfo(imgName, imgSize, BAYER_UNKNOW, widget->yuvType, widget->yuvDataBit, isLeft);
+    }
+    else if (imgName.endsWith("rgb", Qt::CaseInsensitive))
+    {
+        dlg.setImgInfo(imgName, imgSize, BAYER_UNKNOW, YUV_UNKNOW, widget->rgbDataBit, isLeft);
+    }
+    else if (imgName.endsWith("jpg", Qt::CaseInsensitive) || imgName.endsWith("jpeg", Qt::CaseInsensitive) ||
+             imgName.endsWith("bmp", Qt::CaseInsensitive) || imgName.endsWith("png", Qt::CaseInsensitive) ||
+             imgName.endsWith("tif", Qt::CaseInsensitive) || imgName.endsWith("tiff", Qt::CaseInsensitive) ||
+             imgName.endsWith("heic", Qt::CaseInsensitive))
+    {
+        dlg.setImgInfo(imgName, imgSize, BAYER_UNKNOW, YUV_UNKNOW, BIT8, isLeft);
+    }
+    else if (imgName.endsWith("dng", Qt::CaseInsensitive))
+    {
+        if (widget->rawBayerType != BayerPatternType::BAYER_UNKNOW)
+        {
+            dlg.setImgInfo(imgName, imgSize, widget->rawBayerType, YUV_UNKNOW, widget->rawDataBit, isLeft);
+        }
+        else if (widget->openedImgType == OpenedImageType::PNM_IMG)
+        {
+            dlg.setImgInfo(imgName, imgSize, BAYER_UNKNOW, YUV_UNKNOW, widget->pnmDataBit, isLeft);
+        }
+    }
+}
+
+ImgDiffResult compareNormalImage(const QImage *left, const QImage *right)
+{
+    Q_ASSERT(left->size() == right->size());
+    const QSize imgSize = left->size();
+    DiffStats stats(3U * 255U);
+
+    for (int y = 0; y < imgSize.height(); y++)
+    {
+        for (int x = 0; x < imgSize.width(); x++)
+        {
+            const QRgb lp = left->pixel(x, y);
+            const QRgb rp = right->pixel(x, y);
+            const quint32 diff = absDiff(qRed(lp), qRed(rp)) +
+                                 absDiff(qGreen(lp), qGreen(rp)) +
+                                 absDiff(qBlue(lp), qBlue(rp));
+            stats.update(diff, x, y);
+        }
+    }
+    const qint64 pixCnt = static_cast<qint64>(imgSize.height()) * imgSize.width();
+    return {stats.format(QString(), pixCnt), stats.maxPos};
+}
+
+template <typename T>
+DiffStats compareSingleChannelTyped(const T *left, const T *right, int width, int height,
+                                    int xScale, int yScale, quint32 maxVal)
+{
+    DiffStats stats(maxVal);
+    for (int y = 0; y < height; y++)
+    {
+        const size_t rowBase = static_cast<size_t>(y) * width;
+        for (int x = 0; x < width; x++)
+        {
+            stats.update(absDiff(left[rowBase + x], right[rowBase + x]), x * xScale, y * yScale);
+        }
+    }
+    return stats;
+}
+
+template <typename T>
+DiffStats compareStridedChannelTyped(const T *left, const T *right,
+                                     int height, int rowStride, int colStart, int colEnd, int colStep,
+                                     int xDiv, int yScale, quint32 maxVal)
+{
+    DiffStats stats(maxVal);
+    for (int y = 0; y < height; y++)
+    {
+        const size_t rowBase = static_cast<size_t>(y) * rowStride;
+        for (int x = colStart; x < colEnd; x += colStep)
+        {
+            stats.update(absDiff(left[rowBase + x], right[rowBase + x]), x / xDiv, y * yScale);
+        }
+    }
+    return stats;
+}
+
+ImgDiffResult compareSingleChannelImage(const unsigned char *left, const unsigned char *right, int bits, const QSize &imgSize)
+{
+    const int width = imgSize.width();
+    const int height = imgSize.height();
+    const quint32 maxVal = maxValueForBits(bits);
+    DiffStats stats(maxVal);
+
+    if (bits <= BIT8)
+    {
+        stats = compareSingleChannelTyped(left, right, width, height, 1, 1, maxVal);
+    }
+    else if (bits <= BIT16)
+    {
+        stats = compareSingleChannelTyped(reinterpret_cast<const quint16 *>(left), reinterpret_cast<const quint16 *>(right), width, height, 1, 1, maxVal);
     }
     else
     {
-        ui.exchangeAreaPreviewBtn->setEnabled(false);
-        ui.imageDiffInfoBtn->setEnabled(false);
+        stats = compareSingleChannelTyped(reinterpret_cast<const quint32 *>(left), reinterpret_cast<const quint32 *>(right), width, height, 1, 1, maxVal);
     }
 
+    const qint64 pixCnt = static_cast<qint64>(height) * width;
+    return {stats.format(QString(), pixCnt), stats.maxPos};
+}
 
+template <typename T>
+ImgDiffResult compareInterleavedRgbTyped(const T *left, const T *right, const QSize &imgSize, quint32 maxVal)
+{
+    const int width = imgSize.width();
+    const int height = imgSize.height();
+    DiffStats stats(3U * maxVal);
+
+    for (int y = 0; y < height; y++)
+    {
+        const size_t rowBase = static_cast<size_t>(y) * width * 3;
+        for (int x = 0; x < width; x++)
+        {
+            const size_t base = rowBase + static_cast<size_t>(x) * 3;
+            const quint32 diff = absDiff(left[base + 0], right[base + 0]) +
+                                 absDiff(left[base + 1], right[base + 1]) +
+                                 absDiff(left[base + 2], right[base + 2]);
+            stats.update(diff, x, y);
+        }
+    }
+    const qint64 pixCnt = static_cast<qint64>(height) * width;
+    return {stats.format(QString(), pixCnt), stats.maxPos};
+}
+
+ImgDiffResult compareInterleavedRgbImage(const unsigned char *left, const unsigned char *right, int bits, const QSize &imgSize)
+{
+    const quint32 maxVal = maxValueForBits(bits);
+    if (bits <= BIT8)
+    {
+        return compareInterleavedRgbTyped(left, right, imgSize, maxVal);
+    }
+    return compareInterleavedRgbTyped(reinterpret_cast<const quint16 *>(left), reinterpret_cast<const quint16 *>(right), imgSize, maxVal);
+}
+
+QPoint pickMaxDiffPos(const DiffStats &firstStats, const DiffStats &secondStats, const DiffStats &thirdStats)
+{
+    quint32 maxDiff = firstStats.maxDiff;
+    QPoint maxPos = firstStats.maxPos;
+    if (secondStats.maxDiff > maxDiff)
+    {
+        maxDiff = secondStats.maxDiff;
+        maxPos = secondStats.maxPos;
+    }
+    if (thirdStats.maxDiff > maxDiff)
+    {
+        maxPos = thirdStats.maxPos;
+    }
+    return maxPos;
+}
+
+template <typename T>
+ImgDiffResult compareYuvTyped(const T *left, const T *right, int bits, YuvType yuvTp, const QSize &imgSize)
+{
+    const int width = imgSize.width();
+    const int height = imgSize.height();
+    const qint64 pixCnt = static_cast<qint64>(height) * width;
+    const quint32 maxVal = maxValueForBits(bits);
+
+    if (yuvTp == YuvType::YUV400)
+    {
+        const DiffStats yStats = compareSingleChannelTyped(left, right, width, height, 1, 1, maxVal);
+        return {yStats.format("Y ", pixCnt), yStats.maxPos};
+    }
+
+    if (yuvTp == YuvType::YUV420_NV12 || yuvTp == YuvType::YUV420_NV21)
+    {
+        const DiffStats yStats = compareSingleChannelTyped(left, right, width, height, 1, 1, maxVal);
+        const T *lUv = left + pixCnt;
+        const T *rUv = right + pixCnt;
+        const DiffStats c0Stats = compareStridedChannelTyped(lUv, rUv, height / 2, width, 0, width, 2, 1, 2, maxVal);
+        const DiffStats c1Stats = compareStridedChannelTyped(lUv, rUv, height / 2, width, 1, width, 2, 1, 2, maxVal);
+        const bool isNv12 = (yuvTp == YuvType::YUV420_NV12);
+        const QString report = yStats.format("Y ", pixCnt) +
+                               c0Stats.format(isNv12 ? "U " : "V ", pixCnt / 4) +
+                               c1Stats.format(isNv12 ? "V " : "U ", pixCnt / 4);
+        return {report, pickMaxDiffPos(yStats, c0Stats, c1Stats)};
+    }
+
+    if (yuvTp == YuvType::YUV420P_YU12 || yuvTp == YuvType::YUV420P_YV12)
+    {
+        const DiffStats yStats = compareSingleChannelTyped(left, right, width, height, 1, 1, maxVal);
+        const T *lC0 = left + pixCnt;
+        const T *rC0 = right + pixCnt;
+        const T *lC1 = lC0 + pixCnt / 4;
+        const T *rC1 = rC0 + pixCnt / 4;
+        const DiffStats c0Stats = compareSingleChannelTyped(lC0, rC0, width / 2, height / 2, 2, 2, maxVal);
+        const DiffStats c1Stats = compareSingleChannelTyped(lC1, rC1, width / 2, height / 2, 2, 2, maxVal);
+        const bool isYu12 = (yuvTp == YuvType::YUV420P_YU12);
+        const QString report = yStats.format("Y ", pixCnt) +
+                               c0Stats.format(isYu12 ? "U " : "V ", pixCnt / 4) +
+                               c1Stats.format(isYu12 ? "V " : "U ", pixCnt / 4);
+        return {report, pickMaxDiffPos(yStats, c0Stats, c1Stats)};
+    }
+
+    if (yuvTp == YuvType::YUV422_UYVY || yuvTp == YuvType::YUV422_YUYV)
+    {
+        const bool isUyvy = (yuvTp == YuvType::YUV422_UYVY);
+        const int yStart = isUyvy ? 1 : 0;
+        const int uStart = isUyvy ? 0 : 1;
+        const int vStart = isUyvy ? 2 : 3;
+        const int rowStride = width * 2;
+        const DiffStats yStats = compareStridedChannelTyped(left, right, height, rowStride, yStart, rowStride, 2, 2, 1, maxVal);
+        const DiffStats uStats = compareStridedChannelTyped(left, right, height, rowStride, uStart, rowStride, 4, 2, 1, maxVal);
+        const DiffStats vStats = compareStridedChannelTyped(left, right, height, rowStride, vStart, rowStride, 4, 2, 1, maxVal);
+        const QString report = yStats.format("Y ", pixCnt) +
+                               uStats.format("U ", pixCnt / 2) +
+                               vStats.format("V ", pixCnt / 2);
+        return {report, pickMaxDiffPos(yStats, uStats, vStats)};
+    }
+
+    if (yuvTp == YuvType::YUV444_INTERLEAVE)
+    {
+        const int rowStride = width * 3;
+        const DiffStats yStats = compareStridedChannelTyped(left, right, height, rowStride, 0, rowStride, 3, 3, 1, maxVal);
+        const DiffStats uStats = compareStridedChannelTyped(left, right, height, rowStride, 1, rowStride, 3, 3, 1, maxVal);
+        const DiffStats vStats = compareStridedChannelTyped(left, right, height, rowStride, 2, rowStride, 3, 3, 1, maxVal);
+        const QString report = yStats.format("Y ", pixCnt) +
+                               uStats.format("U ", pixCnt) +
+                               vStats.format("V ", pixCnt);
+        return {report, pickMaxDiffPos(yStats, uStats, vStats)};
+    }
+
+    if (yuvTp == YuvType::YUV444_PLANAR)
+    {
+        const DiffStats yStats = compareSingleChannelTyped(left, right, width, height, 1, 1, maxVal);
+        const DiffStats uStats = compareSingleChannelTyped(left + pixCnt, right + pixCnt, width, height, 1, 1, maxVal);
+        const DiffStats vStats = compareSingleChannelTyped(left + pixCnt * 2, right + pixCnt * 2, width, height, 1, 1, maxVal);
+        const QString report = yStats.format("Y ", pixCnt) +
+                               uStats.format("U ", pixCnt) +
+                               vStats.format("V ", pixCnt);
+        return {report, pickMaxDiffPos(yStats, uStats, vStats)};
+    }
+
+    return {"error yuv format\n", QPoint(-1, -1)};
+}
+
+ImgDiffResult compareYuvImage(const unsigned char *left, const unsigned char *right, int bits, YuvType yuvTp, const QSize &imgSize)
+{
+    if (bits <= BIT8)
+    {
+        return compareYuvTyped(left, right, bits, yuvTp, imgSize);
+    }
+    return compareYuvTyped(reinterpret_cast<const quint16 *>(left), reinterpret_cast<const quint16 *>(right), bits, yuvTp, imgSize);
+}
+} // namespace
+
+void IIViewer::updateExchangeBtn()
+{
+    const bool bothOpened = (ui.imageLabel.at(0)->openedImgType != UNKNOW_IMG) && (ui.imageLabel.at(1)->openedImgType != UNKNOW_IMG);
+    ui.exchangeAreaPreviewBtn->setEnabled(bothOpened);
+    ui.imageDiffInfoBtn->setEnabled(bothOpened);
     ui.imageInfoBtn->setEnabled((ui.imageLabel.at(0)->openedImgType != UNKNOW_IMG) || (ui.imageLabel.at(1)->openedImgType != UNKNOW_IMG));
-    
 }
 
 void IIViewer::updateZoomLabelText()
@@ -56,797 +358,100 @@ void IIViewer::restoreLeftImg()
 void IIViewer::showImageInfo()
 {
     ImgInfoDlg dlg(this);
-    auto img0Name = openedFile.at(0);
-    auto img0Size = originSize.at(0);
-    if (img0Name.endsWith("raw", Qt::CaseSensitivity::CaseInsensitive))
-    {
-        dlg.setImgInfo(img0Name, img0Size, ui.imageLabel.at(0)->rawBayerType, YUV_UNKNOW, ui.imageLabel.at(0)->rawDataBit, true);
-    }
-    else if (img0Name.endsWith("pnm", Qt::CaseSensitivity::CaseInsensitive))
-    {
-        dlg.setImgInfo(img0Name, img0Size, BAYER_UNKNOW, YUV_UNKNOW, ui.imageLabel.at(0)->pnmDataBit, true);
-    }
-    else if (img0Name.endsWith("pgm", Qt::CaseSensitivity::CaseInsensitive))
-    {
-        dlg.setImgInfo(img0Name, img0Size, BAYER_UNKNOW, YUV_UNKNOW, ui.imageLabel.at(0)->pgmDataBit, true);
-    }
-    else if (img0Name.endsWith("yuv", Qt::CaseSensitivity::CaseInsensitive))
-    {
-        dlg.setImgInfo(img0Name, img0Size, BAYER_UNKNOW, ui.imageLabel.at(0)->yuvType, ui.imageLabel.at(0)->yuvDataBit, true);
-    }
-    else if (img0Name.endsWith("rgb", Qt::CaseSensitivity::CaseInsensitive))
-    {
-        dlg.setImgInfo(img0Name, img0Size, BAYER_UNKNOW, YUV_UNKNOW, ui.imageLabel.at(0)->rgbDataBit, true);
-    }
-    else if (img0Name.endsWith("jpg", Qt::CaseSensitivity::CaseInsensitive) || img0Name.endsWith("jpeg", Qt::CaseSensitivity::CaseInsensitive) || 
-        img0Name.endsWith("bmp", Qt::CaseSensitivity::CaseInsensitive) || img0Name.endsWith("png", Qt::CaseSensitivity::CaseInsensitive))
-    {
-        dlg.setImgInfo(img0Name, img0Size, BAYER_UNKNOW, YUV_UNKNOW, 8, true);
-    }
-    else if (img0Name.endsWith("dng", Qt::CaseSensitivity::CaseInsensitive))
-    {
-        if(ui.imageLabel.at(0)->rawBayerType != BayerPatternType::BAYER_UNKNOW)
-        {
-            dlg.setImgInfo(img0Name, img0Size, ui.imageLabel.at(0)->rawBayerType, YUV_UNKNOW, ui.imageLabel.at(0)->rawDataBit, true);
-        }
-        else if(ui.imageLabel.at(0)->openedImgType == OpenedImageType::PNM_IMG)
-        {
-            dlg.setImgInfo(img0Name, img0Size, BAYER_UNKNOW, YUV_UNKNOW, ui.imageLabel.at(0)->pnmDataBit, true);
-        }
-    }
-
-    auto img1Name = openedFile.at(1);
-    auto img1Size = originSize.at(1);
-    if (img1Name.endsWith("raw", Qt::CaseSensitivity::CaseInsensitive))
-    {
-        dlg.setImgInfo(img1Name, img1Size, ui.imageLabel.at(1)->rawBayerType, YUV_UNKNOW, ui.imageLabel.at(1)->rawDataBit, false);
-    }
-    else if (img1Name.endsWith("pnm", Qt::CaseSensitivity::CaseInsensitive))
-    {
-        dlg.setImgInfo(img1Name, img1Size, BAYER_UNKNOW, YUV_UNKNOW, ui.imageLabel.at(1)->pnmDataBit, false);
-    }
-    else if (img1Name.endsWith("pgm", Qt::CaseSensitivity::CaseInsensitive))
-    {
-        dlg.setImgInfo(img1Name, img1Size, BAYER_UNKNOW, YUV_UNKNOW, ui.imageLabel.at(1)->pgmDataBit, false);
-    }
-    else if (img1Name.endsWith("yuv", Qt::CaseSensitivity::CaseInsensitive))
-    {
-        dlg.setImgInfo(img1Name, img1Size, BAYER_UNKNOW, ui.imageLabel.at(1)->yuvType, ui.imageLabel.at(1)->yuvDataBit, false);
-    }
-    else if (img1Name.endsWith("rgb", Qt::CaseSensitivity::CaseInsensitive))
-    {
-        dlg.setImgInfo(img1Name, img1Size, BAYER_UNKNOW, YUV_UNKNOW, ui.imageLabel.at(1)->rgbDataBit, false);
-    }
-    else if (img1Name.endsWith("jpg", Qt::CaseSensitivity::CaseInsensitive) || img1Name.endsWith("jpeg", Qt::CaseSensitivity::CaseInsensitive) || 
-        img1Name.endsWith("bmp", Qt::CaseSensitivity::CaseInsensitive) || img1Name.endsWith("png", Qt::CaseSensitivity::CaseInsensitive))
-    {
-        dlg.setImgInfo(img1Name, img1Size, BAYER_UNKNOW, YUV_UNKNOW, 8, false);
-    }
-    else if (img1Name.endsWith("dng", Qt::CaseSensitivity::CaseInsensitive))
-    {
-        if(ui.imageLabel.at(1)->rawBayerType != BayerPatternType::BAYER_UNKNOW)
-        {
-            dlg.setImgInfo(img1Name, img1Size, ui.imageLabel.at(1)->rawBayerType, YUV_UNKNOW, ui.imageLabel.at(1)->rawDataBit, false);
-        }
-        else if(ui.imageLabel.at(0)->openedImgType == OpenedImageType::PNM_IMG)
-        {
-            dlg.setImgInfo(img1Name, img1Size, BAYER_UNKNOW, YUV_UNKNOW, ui.imageLabel.at(1)->pnmDataBit, false);
-        }
-    }  
+    fillImageInfoForPane(dlg, openedFile.at(0), originSize.at(0), ui.imageLabel.at(0), true);
+    fillImageInfoForPane(dlg, openedFile.at(1), originSize.at(1), ui.imageLabel.at(1), false);
     dlg.exec();
-}
-
-static ImgDiffResult compareNormalImage(const QImage* left, const QImage* right)
-{
-    Q_ASSERT(left->size() == right->size());
-    const QSize imgSize = left->size();
-
-    quint64 pixDiffSum = 0;
-    quint32 pixDiff = 0;
-    quint32 pixMaxDiff = 0;
-    quint32 pixMinDiff = 3 * 255;
-    QPoint maxDiffPos(-1, -1);
-    for (int y = 0; y < imgSize.height(); y++)
-    {
-        for (int x = 0; x < imgSize.width(); x++)
-        {
-            const unsigned int l_red = qRed(left->pixel(x, y));
-            const unsigned int r_red = qRed(right->pixel(x, y));
-            const unsigned int l_green = qGreen(left->pixel(x, y));
-            const unsigned int r_green = qGreen(right->pixel(x, y));
-            const unsigned int l_blue = qBlue(left->pixel(x, y));
-            const unsigned int r_blue = qBlue(right->pixel(x, y));
-
-            pixDiff = l_red > r_red ? l_red - r_red : r_red - l_red;
-            pixDiff += l_green > r_green ? l_green - r_green : r_green - l_green;
-            pixDiff += l_blue > r_blue ? l_blue - r_blue : r_blue - l_blue;
-
-            if (pixDiff > pixMaxDiff)
-            {
-                pixMaxDiff = pixDiff;
-                maxDiffPos.setX(x);
-                maxDiffPos.setY(y);
-            }
-            if (pixDiff < pixMinDiff)
-            {
-                pixMinDiff = pixDiff;
-            }
-            pixDiffSum += pixDiff;
-        }
-    }
-    const int pixCnt = imgSize.height() * imgSize.width();
-    auto tmp = QString("max diff:%1 @ [%4, %5], min diff:%2, mean diff:%3\n").arg(pixMaxDiff).arg(pixMinDiff).arg(pixDiffSum / (qreal)pixCnt).arg(maxDiffPos.y()).arg(maxDiffPos.x());
-    return {tmp, maxDiffPos};
-}
-
-static ImgDiffResult comparePgmImage(const unsigned char* left, const unsigned char* right, const int bits, const QSize imgSize)
-{
-    const int width = imgSize.width();
-    quint64 pixDiffSum = 0;
-    quint32 pixDiff = 0;
-    quint32 pixMaxDiff = 0;
-    quint32 pixMinDiff = (1u << bits) - 1;
-    QPoint maxDiffPos(-1, -1);
-    for (int y = 0; y < imgSize.height(); y++)
-    {
-        for (int x = 0; x < imgSize.width(); x++)
-        {
-            unsigned int l_gray = bits <= 8 ? left[y * width + x] : ((quint16*)left)[y * width + x];
-            unsigned int r_gray = bits <= 8 ? right[y * width + x] : ((quint16*)right)[y * width + x];
-            pixDiff = l_gray > r_gray ? l_gray - r_gray : r_gray - l_gray;
-
-            if (pixDiff > pixMaxDiff)
-            {
-                pixMaxDiff = pixDiff;
-                maxDiffPos.setX(x);
-                maxDiffPos.setY(y);
-            }
-            if (pixDiff < pixMinDiff)
-            {
-                pixMinDiff = pixDiff;
-            }
-            pixDiffSum += pixDiff;
-        }
-    }
-    int pixCnt = imgSize.height() * imgSize.width();
-    auto tmp = QString("max diff:%1 @ [%4, %5], min diff:%2, mean diff:%3\n").arg(pixMaxDiff).arg(pixMinDiff).arg(pixDiffSum / (qreal)pixCnt).arg(maxDiffPos.y()).arg(maxDiffPos.x());
-    return {tmp, maxDiffPos};
-}
-
-static ImgDiffResult comparePnmImage(const unsigned char* left, const unsigned char* right, const int bits, const QSize imgSize)
-{
-    const int width = imgSize.width();
-    quint64 pixDiffSum = 0;
-    quint32 pixDiff = 0;
-    quint32 pixMaxDiff = 0;
-    quint32 pixMinDiff = 3 * ((1u << bits) - 1);
-    QPoint maxDiffPos(-1, -1);
-    for (int y = 0; y < imgSize.height(); y++)
-    {
-        for (int x = 0; x < imgSize.width(); x++)
-        {
-            unsigned int l_red = bits <= 8 ? left[y * width * 3 + x * 3] : ((quint16*)left)[y * width * 3 + x * 3];
-            unsigned int r_red = bits <= 8 ? right[y * width * 3 + x * 3] : ((quint16*)right)[y * width * 3 + x * 3];
-            unsigned int l_green = bits <= 8 ? left[y * width * 3 + x * 3 + 1] : ((quint16*)left)[y * width * 3 + x * 3 + 1];
-            unsigned int r_green = bits <= 8 ? right[y * width * 3 + x * 3 + 1] : ((quint16*)right)[y * width * 3 + x * 3 + 1];
-            unsigned int l_blue = bits <= 8 ? left[y * width * 3 + x * 3 + 2] : ((quint16*)left)[y * width * 3 + x * 3 + 2];
-            unsigned int r_blue = bits <= 8 ? right[y * width * 3 + x * 3 + 2] : ((quint16*)right)[y * width * 3 + x * 3 + 2];
-            pixDiff = l_red > r_red ? l_red - r_red : r_red - l_red;
-            pixDiff += l_green > r_green ? l_green - r_green : r_green - l_green;
-            pixDiff += l_blue > r_blue ? l_blue - r_blue : r_blue - l_blue;
-
-            if (pixDiff > pixMaxDiff)
-            {
-                pixMaxDiff = pixDiff;
-                maxDiffPos.setX(x);
-                maxDiffPos.setY(y);
-            }
-            if (pixDiff < pixMinDiff)
-            {
-                pixMinDiff = pixDiff;
-            }
-            pixDiffSum += pixDiff;
-        }
-    }
-    int pixCnt = imgSize.height() * imgSize.width();
-    auto tmp = QString("max diff:%1 @ [%4, %5], min diff:%2, mean diff:%3\n").arg(pixMaxDiff).arg(pixMinDiff).arg(pixDiffSum / (qreal)pixCnt).arg(maxDiffPos.y()).arg(maxDiffPos.x());
-    return {tmp, maxDiffPos};
-}
-
-static ImgDiffResult compareRawImage(const unsigned char* left, const unsigned char* right, const int bits, const QSize imgSize)
-{
-    const int width = imgSize.width();
-    quint64 pixDiffSum = 0;
-    quint32 pixDiff = 0;
-    quint32 pixMaxDiff = 0;
-    quint32 pixMinDiff = (1u << bits) - 1;
-    QPoint maxDiffPos(-1, -1);
-    for (int y = 0; y < imgSize.height(); y++)
-    {
-        for (int x = 0; x < imgSize.width(); x++)
-        {
-            unsigned int l_gray = bits <= 8 ? left[y * width + x] : (bits <= 16 ? ((quint16*)left)[y * width + x] : ((quint32*)left)[y * width + x]);
-            unsigned int r_gray = bits <= 8 ? right[y * width + x] : (bits <= 16 ? ((quint16*)right)[y * width + x] : ((quint32*)right)[y * width + x]);
-            pixDiff = l_gray > r_gray ? l_gray - r_gray : r_gray - l_gray;
-
-            if (pixDiff > pixMaxDiff)
-            {
-                pixMaxDiff = pixDiff;
-                maxDiffPos.setX(x);
-                maxDiffPos.setY(y);
-            }
-            if (pixDiff < pixMinDiff)
-            {
-                pixMinDiff = pixDiff;
-            }
-            pixDiffSum += pixDiff;
-        }
-    }
-    int pixCnt = imgSize.height() * imgSize.width();
-    auto tmp = QString("max diff:%1 @ [%4, %5], min diff:%2, mean diff:%3\n").arg(pixMaxDiff).arg(pixMinDiff).arg(pixDiffSum / (qreal)pixCnt).arg(maxDiffPos.y()).arg(maxDiffPos.x());
-    return {tmp, maxDiffPos};
-}
-
-static ImgDiffResult compareYuvImage(const unsigned char* left, const unsigned char* right, const int bits, YuvType yuvTp, const QSize imgSize)
-{
-    const int width = imgSize.width();
-    const int height = imgSize.height();
-    quint64 pixYdiffSum = 0;
-    quint32 pixYdiff = 0;
-    quint32 pixYmaxDiff = 0;
-    quint32 pixYminDiff = (1u << bits) - 1;
-    QPoint maxYdiffPos(-1, -1);
-
-    quint64 pixUdiffSum = 0;
-    quint32 pixUdiff = 0;
-    quint32 pixUmaxDiff = 0;
-    quint32 pixUminDiff = (1u << bits) - 1;
-    QPoint maxUdiffPos(-1, -1);
-
-    quint64 pixVdiffSum = 0;
-    quint32 pixVdiff = 0;
-    quint32 pixVmaxDiff = 0;
-    quint32 pixVminDiff = (1u << bits) - 1;
-    QPoint maxVdiffPos(-1, -1);
-
-    auto getMaxDiffPos = [&]()
-    {
-        quint32 maxDiff = pixYmaxDiff;
-        QPoint maxPos = maxYdiffPos;
-        if (pixUmaxDiff > maxDiff)
-        {
-            maxDiff = pixUmaxDiff;
-            maxPos = maxUdiffPos;
-        }
-        if (pixVmaxDiff > maxDiff)
-        {
-            maxDiff = pixVmaxDiff;
-            maxPos = maxVdiffPos;
-        }
-        return maxPos;
-    };
-
-    if (yuvTp == YuvType::YUV400)
-    {
-        for (int y = 0; y < height; y++)
-        {
-            for (int x = 0; x < width; x++)
-            {
-                unsigned int l_gray = bits <= 8 ? left[y * width + x] : ((quint16 *)left)[y * width + x];
-                unsigned int r_gray = bits <= 8 ? right[y * width + x] : ((quint16 *)right)[y * width + x];
-                pixYdiff = l_gray > r_gray ? l_gray - r_gray : r_gray - l_gray;
-
-                if (pixYdiff > pixYmaxDiff)
-                {
-                    pixYmaxDiff = pixYdiff;
-                    maxYdiffPos.setX(x);
-                    maxYdiffPos.setY(y);
-                }
-                if (pixYdiff < pixYminDiff)
-                {
-                    pixYminDiff = pixYdiff;
-                }
-                pixYdiffSum += pixYdiff;
-            }
-        }
-        int pixCnt = height * width;
-        QString tmp = QString("Y max diff:%1 @ [%4, %5], min diff:%2, mean diff:%3\n").arg(pixYmaxDiff).arg(pixYminDiff).arg(pixYdiffSum / (qreal)pixCnt).arg(maxYdiffPos.y()).arg(maxYdiffPos.x());
-        return {tmp, getMaxDiffPos()};
-    }
-    else if(yuvTp == YuvType::YUV420_NV12 || yuvTp == YuvType::YUV420_NV21) // YYY...UVUV and YYY...VUVU
-    {
-        for (int y = 0; y < height; y++)
-        {
-            for (int x = 0; x < width; x++)
-            {
-                unsigned int l_gray = bits <= 8 ? left[y * width + x] : ((quint16 *)left)[y * width + x];
-                unsigned int r_gray = bits <= 8 ? right[y * width + x] : ((quint16 *)right)[y * width + x];
-                pixYdiff = l_gray > r_gray ? l_gray - r_gray : r_gray - l_gray;
-
-                if (pixYdiff > pixYmaxDiff)
-                {
-                    pixYmaxDiff = pixYdiff;
-                    maxYdiffPos.setX(x);
-                    maxYdiffPos.setY(y);
-                }
-                if (pixYdiff < pixYminDiff)
-                {
-                    pixYminDiff = pixYdiff;
-                }
-                pixYdiffSum += pixYdiff;
-            }
-        }
-        int pixCnt = height * width;
-        QString tmp = QString("Y max diff:%1 @ [%4, %5], min diff:%2, mean diff:%3\n").arg(pixYmaxDiff).arg(pixYminDiff).arg(pixYdiffSum / (qreal)pixCnt).arg(maxYdiffPos.y()).arg(maxYdiffPos.x());
-
-        const unsigned char* l_uv_oft = left + pixCnt * (bits > 8 ? 2 : 1);
-        const unsigned char* r_uv_oft = right + pixCnt * (bits > 8 ? 2 : 1);
-        for (int y = 0; y < height / 2; y++)
-        {
-            for (int x = 0; x < width; x += 2)
-            {
-                unsigned int l_U = bits <= 8 ? l_uv_oft[y * width + x] : ((quint16 *)l_uv_oft)[y * width + x];
-                unsigned int r_U = bits <= 8 ? r_uv_oft[y * width + x] : ((quint16 *)r_uv_oft)[y * width + x];
-                pixUdiff = l_U > r_U ? l_U - r_U : r_U - l_U;
-
-                if (pixUdiff > pixUmaxDiff)
-                {
-                    pixUmaxDiff = pixUdiff;
-                    maxUdiffPos.setX(x);
-                    maxUdiffPos.setY(y * 2);
-                }
-                if (pixUdiff < pixUminDiff)
-                {
-                    pixUminDiff = pixUdiff;
-                }
-                pixUdiffSum += pixUdiff;
-            }
-        }
-        if(yuvTp == YuvType::YUV420_NV12)
-            tmp += QString("U max diff:%1 @ [%4, %5], min diff:%2, mean diff:%3\n").arg(pixUmaxDiff).arg(pixUminDiff).arg(pixUdiffSum / (qreal)(pixCnt / 4)).arg(maxUdiffPos.y()).arg(maxUdiffPos.x());
-        else
-            tmp += QString("V max diff:%1 @ [%4, %5], min diff:%2, mean diff:%3\n").arg(pixUmaxDiff).arg(pixUminDiff).arg(pixUdiffSum / (qreal)(pixCnt / 4)).arg(maxUdiffPos.y()).arg(maxUdiffPos.x());
-
-        for (int y = 0; y < height / 2; y++)
-        {
-            for (int x = 1; x < width; x += 2)
-            {
-                unsigned int l_V = bits <= 8 ? l_uv_oft[y * width + x] : ((quint16 *)l_uv_oft)[y * width + x];
-                unsigned int r_V = bits <= 8 ? r_uv_oft[y * width + x] : ((quint16 *)r_uv_oft)[y * width + x];
-                pixVdiff = l_V > r_V ? l_V - r_V : r_V - l_V;
-
-                if (pixVdiff > pixVmaxDiff)
-                {
-                    pixVmaxDiff = pixVdiff;
-                    maxVdiffPos.setX(x);
-                    maxVdiffPos.setY(y * 2);
-                }
-                if (pixVdiff < pixVminDiff)
-                {
-                    pixVminDiff = pixVdiff;
-                }
-                pixVdiffSum += pixVdiff;
-            }
-        }
-        if(yuvTp == YuvType::YUV420_NV12)
-            tmp += QString("V max diff:%1 @ [%4, %5], min diff:%2, mean diff:%3\n").arg(pixVmaxDiff).arg(pixVminDiff).arg(pixVdiffSum / (qreal)(pixCnt / 4)).arg(maxVdiffPos.y()).arg(maxVdiffPos.x());
-        else
-            tmp += QString("U max diff:%1 @ [%4, %5], min diff:%2, mean diff:%3\n").arg(pixVmaxDiff).arg(pixVminDiff).arg(pixVdiffSum / (qreal)(pixCnt / 4)).arg(maxVdiffPos.y()).arg(maxVdiffPos.x());
-        return {tmp, getMaxDiffPos()};
-    }
-    else if(yuvTp == YuvType::YUV420P_YU12 || yuvTp == YuvType::YUV420P_YV12) // YYY...UU..VV and YYY...VV..UU
-    {
-        for (int y = 0; y < height; y++)
-        {
-            for (int x = 0; x < width; x++)
-            {
-                unsigned int l_gray = bits <= 8 ? left[y * width + x] : ((quint16 *)left)[y * width + x];
-                unsigned int r_gray = bits <= 8 ? right[y * width + x] : ((quint16 *)right)[y * width + x];
-                pixYdiff = l_gray > r_gray ? l_gray - r_gray : r_gray - l_gray;
-
-                if (pixYdiff > pixYmaxDiff)
-                {
-                    pixYmaxDiff = pixYdiff;
-                    maxYdiffPos.setY(y);
-                    maxYdiffPos.setX(x);
-                }
-                if (pixYdiff < pixYminDiff)
-                {
-                    pixYminDiff = pixYdiff;
-                }
-                pixYdiffSum += pixYdiff;
-            }
-        }
-        int pixCnt = height * width;
-        QString tmp = QString("Y max diff:%1 @ [%4, %5], min diff:%2, mean diff:%3\n").arg(pixYmaxDiff).arg(pixYminDiff).arg(pixYdiffSum / (qreal)pixCnt).arg(maxYdiffPos.y()).arg(maxYdiffPos.x());
-
-        const unsigned char* l_u_oft = left + pixCnt * (bits > 8 ? 2 : 1);
-        const unsigned char* r_u_oft = right + pixCnt * (bits > 8 ? 2 : 1);
-        for (int y = 0; y < height / 2; y++)
-        {
-            for (int x = 0; x < width / 2; x++)
-            {
-                unsigned int l_U = bits <= 8 ? l_u_oft[y * width / 2 + x] : ((quint16 *)l_u_oft)[y * width / 2 + x];
-                unsigned int r_U = bits <= 8 ? r_u_oft[y * width / 2 + x] : ((quint16 *)r_u_oft)[y * width / 2 + x];
-                pixUdiff = l_U > r_U ? l_U - r_U : r_U - l_U;
-
-                if (pixUdiff > pixUmaxDiff)
-                {
-                    pixUmaxDiff = pixUdiff;
-                    maxUdiffPos.setY(y * 2);
-                    maxUdiffPos.setX(x * 2);
-                }
-                if (pixUdiff < pixUminDiff)
-                {
-                    pixUminDiff = pixUdiff;
-                }
-                pixUdiffSum += pixUdiff;
-            }
-        }
-        if(yuvTp == YuvType::YUV420P_YU12)
-            tmp += QString("U max diff:%1 @ [%4, %5], min diff:%2, mean diff:%3\n").arg(pixUmaxDiff).arg(pixUminDiff).arg(pixUdiffSum / (qreal)(pixCnt / 4)).arg(maxUdiffPos.y()).arg(maxUdiffPos.x());
-        else
-            tmp += QString("V max diff:%1 @ [%4, %5], min diff:%2, mean diff:%3\n").arg(pixUmaxDiff).arg(pixUminDiff).arg(pixUdiffSum / (qreal)(pixCnt / 4)).arg(maxUdiffPos.y()).arg(maxUdiffPos.x());
-
-        const unsigned char* l_v_oft = l_u_oft + pixCnt * (bits > 8 ? 2 : 1) / 4;
-        const unsigned char* r_v_oft = r_u_oft + pixCnt * (bits > 8 ? 2 : 1) / 4;
-        for (int y = 0; y < height / 2; y++)
-        {
-            for (int x = 0; x < width / 2; x++)
-            {
-                unsigned int l_V = bits <= 8 ? l_v_oft[y * width / 2 + x] : ((quint16 *)l_v_oft)[y * width / 2 + x];
-                unsigned int r_V = bits <= 8 ? r_v_oft[y * width / 2 + x] : ((quint16 *)r_v_oft)[y * width / 2 + x];
-                pixVdiff = l_V > r_V ? l_V - r_V : r_V - l_V;
-
-                if (pixVdiff > pixVmaxDiff)
-                {
-                    pixVmaxDiff = pixVdiff;
-                    maxVdiffPos.setY(y * 2);
-                    maxVdiffPos.setX(x * 2);
-                }
-                if (pixVdiff < pixVminDiff)
-                {
-                    pixVminDiff = pixVdiff;
-                }
-                pixVdiffSum += pixVdiff;
-            }
-        }
-        if(yuvTp == YuvType::YUV420P_YU12)
-            tmp += QString("V max diff:%1 @ [%4, %5], min diff:%2, mean diff:%3\n").arg(pixVmaxDiff).arg(pixVminDiff).arg(pixVdiffSum / (qreal)(pixCnt / 4)).arg(maxVdiffPos.y()).arg(maxVdiffPos.x());
-        else
-            tmp += QString("U max diff:%1 @ [%4, %5], min diff:%2, mean diff:%3\n").arg(pixVmaxDiff).arg(pixVminDiff).arg(pixVdiffSum / (qreal)(pixCnt / 4)).arg(maxVdiffPos.y()).arg(maxVdiffPos.x());
-        return {tmp, getMaxDiffPos()};
-    }
-    else if(yuvTp == YuvType::YUV422_UYVY || yuvTp == YuvType::YUV422_YUYV) // UYVY and YUYV
-    {
-        int yx_start = yuvTp == YuvType::YUV422_UYVY ? 1 : 0;
-        int ux_start = yuvTp == YuvType::YUV422_UYVY ? 0 : 1;
-        int vx_start = yuvTp == YuvType::YUV422_UYVY ? 2 : 3;
-        for (int y = 0; y < height; y++)
-        {
-            for (int x = yx_start; x < width * 2; x += 2)
-            {
-                unsigned int l_gray = bits <= 8 ? left[y * width * 2 + x] : ((quint16 *)left)[y * width * 2 + x];
-                unsigned int r_gray = bits <= 8 ? right[y * width * 2 + x] : ((quint16 *)right)[y * width * 2 + x];
-                pixYdiff = l_gray > r_gray ? l_gray - r_gray : r_gray - l_gray;
-
-                if (pixYdiff > pixYmaxDiff)
-                {
-                    pixYmaxDiff = pixYdiff;
-                    maxYdiffPos.setY(y);
-                    maxYdiffPos.setX(x / 2);
-                }
-                if (pixYdiff < pixYminDiff)
-                {
-                    pixYminDiff = pixYdiff;
-                }
-                pixYdiffSum += pixYdiff;
-            }
-        }
-        int pixCnt = height * width;
-        QString tmp = QString("Y max diff:%1 @ [%4, %5], min diff:%2, mean diff:%3\n").arg(pixYmaxDiff).arg(pixYminDiff).arg(pixYdiffSum / (qreal)pixCnt).arg(maxYdiffPos.y()).arg(maxYdiffPos.x());
-
-        for (int y = 0; y < height; y++)
-        {
-            for (int x = ux_start; x < width * 2; x += 4)
-            {
-                unsigned int l_U = bits <= 8 ? left[y * width * 2 + x] : ((quint16 *)left)[y * width * 2 + x];
-                unsigned int r_U = bits <= 8 ? right[y * width * 2 + x] : ((quint16 *)right)[y * width * 2 + x];
-                pixUdiff = l_U > r_U ? l_U - r_U : r_U - l_U;
-
-                if (pixUdiff > pixUmaxDiff)
-                {
-                    pixUmaxDiff = pixUdiff;
-                    maxUdiffPos.setX(x / 2);
-                    maxUdiffPos.setY(y);
-                }
-                if (pixUdiff < pixUminDiff)
-                {
-                    pixUminDiff = pixUdiff;
-                }
-                pixUdiffSum += pixUdiff;
-            }
-        }
-        tmp += QString("U max diff:%1 @ [%4, %5], min diff:%2, mean diff:%3\n").arg(pixUmaxDiff).arg(pixUminDiff).arg(pixUdiffSum / (qreal)(pixCnt / 2)).arg(maxUdiffPos.y()).arg(maxUdiffPos.x());
-
-        for (int y = 0; y < height; y++)
-        {
-            for (int x = vx_start; x < width * 2; x += 4)
-            {
-                unsigned int l_V = bits <= 8 ? left[y * width * 2 + x] : ((quint16 *)left)[y * width * 2 + x];
-                unsigned int r_V = bits <= 8 ? right[y * width * 2 + x] : ((quint16 *)right)[y * width * 2 + x];
-                pixVdiff = l_V > r_V ? l_V - r_V : r_V - l_V;
-
-                if (pixVdiff > pixVmaxDiff)
-                {
-                    pixVmaxDiff = pixVdiff;
-                    maxVdiffPos.setX(x / 2);
-                    maxVdiffPos.setY(y);
-                }
-                if (pixVdiff < pixVminDiff)
-                {
-                    pixVminDiff = pixVdiff;
-                }
-                pixVdiffSum += pixVdiff;
-            }
-        }
-        tmp += QString("V max diff:%1 @ [%4, %5], min diff:%2, mean diff:%3\n").arg(pixVmaxDiff).arg(pixVminDiff).arg(pixVdiffSum / (qreal)(pixCnt / 2)).arg(maxVdiffPos.y()).arg(maxVdiffPos.x());
-
-        return {tmp, getMaxDiffPos()};
-    }
-    else if(yuvTp == YuvType::YUV444_INTERLEAVE) // YUVYUV
-    {
-        for (int y = 0; y < height; y++)
-        {
-            for (int x = 0; x < width * 3; x += 3)
-            {
-                unsigned int l_gray = bits <= 8 ? left[y * width * 3 + x] : ((quint16 *)left)[y * width * 3 + x];
-                unsigned int r_gray = bits <= 8 ? right[y * width * 3 + x] : ((quint16 *)right)[y * width * 3 + x];
-                pixYdiff = l_gray > r_gray ? l_gray - r_gray : r_gray - l_gray;
-
-                if (pixYdiff > pixYmaxDiff)
-                {
-                    pixYmaxDiff = pixYdiff;
-                    maxYdiffPos.setY(y);
-                    maxYdiffPos.setX(x / 3);
-                }
-                if (pixYdiff < pixYminDiff)
-                {
-                    pixYminDiff = pixYdiff;
-                }
-                pixYdiffSum += pixYdiff;
-            }
-        }
-        int pixCnt = height * width;
-        QString tmp = QString("Y max diff:%1 @ [%4, %5], min diff:%2, mean diff:%3\n").arg(pixYmaxDiff).arg(pixYminDiff).arg(pixYdiffSum / (qreal)pixCnt).arg(maxYdiffPos.y()).arg(maxYdiffPos.x());
-
-        for (int y = 0; y < height; y++)
-        {
-            for (int x = 1; x < width * 3; x += 3)
-            {
-                unsigned int l_u = bits <= 8 ? left[y * width * 3 + x] : ((quint16 *)left)[y * width * 3 + x];
-                unsigned int r_u = bits <= 8 ? right[y * width * 3 + x] : ((quint16 *)right)[y * width * 3 + x];
-                pixUdiff = l_u > r_u ? l_u - r_u : r_u - l_u;
-
-                if (pixUdiff > pixUmaxDiff)
-                {
-                    pixUmaxDiff = pixUdiff;
-                    maxUdiffPos.setY(y);
-                    maxUdiffPos.setX(x / 3);
-                }
-                if (pixUdiff < pixUminDiff)
-                    pixUminDiff = pixUdiff;
-                pixUdiffSum += pixUdiff;
-            }
-        }
-        tmp += QString("U max diff:%1 @ [%4, %5], min diff:%2, mean diff:%3\n").arg(pixUmaxDiff).arg(pixUminDiff).arg(pixUdiffSum / (qreal)pixCnt).arg(maxUdiffPos.y()).arg(maxUdiffPos.x());
-
-        for (int y = 0; y < height; y++)
-        {
-            for (int x = 2; x < width * 3; x += 3)
-            {
-                unsigned int l_v = bits <= 8 ? left[y * width * 3 + x] : ((quint16 *)left)[y * width * 3 + x];
-                unsigned int r_v = bits <= 8 ? right[y * width * 3 + x] : ((quint16 *)right)[y * width * 3 + x];
-                pixVdiff = l_v > r_v ? l_v - r_v : r_v - l_v;
-
-                if (pixVdiff > pixVmaxDiff)
-                {
-                    pixVmaxDiff = pixVdiff;
-                    maxVdiffPos.setY(y);
-                    maxVdiffPos.setX(x / 3);
-                }
-                if (pixVdiff < pixVminDiff)
-                {
-                    pixVminDiff = pixVdiff;
-                }
-                pixVdiffSum += pixVdiff;
-            }
-        }
-        tmp += QString("V max diff:%1 @ [%4, %5], min diff:%2, mean diff:%3\n").arg(pixVmaxDiff).arg(pixVminDiff).arg(pixVdiffSum / (qreal)pixCnt).arg(maxVdiffPos.y()).arg(maxVdiffPos.x());
-        return {tmp, getMaxDiffPos()};
-    }
-    else if(yuvTp == YuvType::YUV444_PLANAR) // YYY..UUU..VVV
-    {
-        for (int y = 0; y < height; y++)
-        {
-            for (int x = 0; x < width; x++)
-            {
-                unsigned int l_gray = bits <= 8 ? left[y * width + x] : ((quint16 *)left)[y * width + x];
-                unsigned int r_gray = bits <= 8 ? right[y * width + x] : ((quint16 *)right)[y * width + x];
-                pixYdiff = l_gray > r_gray ? l_gray - r_gray : r_gray - l_gray;
-
-                if (pixYdiff > pixYmaxDiff)
-                {
-                    pixYmaxDiff = pixYdiff;
-                    maxYdiffPos.setY(y);
-                    maxYdiffPos.setX(x);
-                }
-                if (pixYdiff < pixYminDiff)
-                {
-                    pixYminDiff = pixYdiff;
-                }
-                pixYdiffSum += pixYdiff;
-            }
-        }
-        int pixCnt = height * width;
-        QString tmp = QString("Y max diff:%1 @ [%4, %5], min diff:%2, mean diff:%3\n").arg(pixYmaxDiff).arg(pixYminDiff).arg(pixYdiffSum / (qreal)pixCnt).arg(maxYdiffPos.y()).arg(maxYdiffPos.x());
-
-        const unsigned char* left_u = left + pixCnt * (bits > 8 ? 2 : 1);
-        const unsigned char* right_u = right + pixCnt * (bits > 8 ? 2 : 1);
-        for (int y = 0; y < height; y++)
-        {
-            for (int x = 0; x < width; x++)
-            {
-                unsigned int l_U = bits <= 8 ? left_u[y * width + x] : ((quint16 *)left_u)[y * width + x];
-                unsigned int r_U = bits <= 8 ? right_u[y * width + x] : ((quint16 *)right_u)[y * width + x];
-                pixUdiff = l_U > r_U ? l_U - r_U : r_U - l_U;
-
-                if (pixUdiff > pixUmaxDiff)
-                {
-                    pixUmaxDiff = pixUdiff;
-                    maxUdiffPos.setY(y);
-                    maxUdiffPos.setX(x);
-                }
-                if (pixUdiff < pixUminDiff)
-                {
-                    pixUminDiff = pixUdiff;
-                }
-                pixUdiffSum += pixUdiff;
-            }
-        }
-        tmp += QString("U max diff:%1 @ [%4, %5], min diff:%2, mean diff:%3\n").arg(pixUmaxDiff).arg(pixUminDiff).arg(pixUdiffSum / (qreal)pixCnt).arg(maxUdiffPos.y()).arg(maxUdiffPos.x());
-
-        const unsigned char* left_v = left_u + pixCnt * (bits > 8 ? 2 : 1);
-        const unsigned char* right_v = right_u + pixCnt * (bits > 8 ? 2 : 1);
-        for (int y = 0; y < height; y++)
-        {
-            for (int x = 0; x < width; x++)
-            {
-                unsigned int l_V = bits <= 8 ? left_v[y * width + x] : ((quint16 *)left_v)[y * width + x];
-                unsigned int r_V = bits <= 8 ? right_v[y * width + x] : ((quint16 *)right_v)[y * width + x];
-                pixVdiff = l_V > r_V ? l_V - r_V : r_V - l_V;
-
-                if (pixVdiff > pixVmaxDiff)
-                {
-                    pixVmaxDiff = pixVdiff;
-                    maxVdiffPos.setY(y);
-                    maxVdiffPos.setX(x);
-                }
-                if (pixVdiff < pixVminDiff)
-                {
-                    pixVminDiff = pixVdiff;
-                }
-                pixVdiffSum += pixVdiff;
-            }
-        }
-        tmp += QString("V max diff:%1 @ [%4, %5], min diff:%2, mean diff:%3\n").arg(pixVmaxDiff).arg(pixVminDiff).arg(pixVdiffSum / (qreal)pixCnt).arg(maxVdiffPos.y()).arg(maxVdiffPos.x());
-        return {tmp, getMaxDiffPos()};
-    }
-    else
-    {
-        QString tmp("error yuv format\n");
-        return {tmp, QPoint(-1, -1)};
-    }
 }
 
 void IIViewer::showImageDiffReport()
 {
-    if(ui.imageLabel[0]->pixMap == nullptr || ui.imageLabel[1]->pixMap == nullptr || openedFile[0].isEmpty() || openedFile[1].isEmpty())
+    const ImageWidget *leftWgt = ui.imageLabel[0];
+    const ImageWidget *rightWgt = ui.imageLabel[1];
+    if (leftWgt->pixMap == nullptr || rightWgt->pixMap == nullptr || openedFile[0].isEmpty() || openedFile[1].isEmpty())
     {
         QMessageBox::critical(this, tr("error"), tr("no image exist on left or right side!"), QMessageBox::StandardButton::Close);
         return;
     }
-    if(ui.imageLabel[0]->openedImgType != ui.imageLabel[1]->openedImgType)
+    if (leftWgt->openedImgType != rightWgt->openedImgType)
     {
         QMessageBox::critical(this, tr("error"), tr("left image type not same as right side!"), QMessageBox::StandardButton::Close);
         return;
     }
-    if(originSize[0] != originSize[1])
+    if (originSize[0] != originSize[1])
     {
         QMessageBox::critical(this, tr("error"), tr("left image size not equal to right side!"), QMessageBox::StandardButton::Close);
         return;
     }
 
-    ImgDiffResult diffResult;
-    diffResult.report = QString("%1 <------> %2\n").arg(openedFile[0]).arg(openedFile[1]);
-    diffResult.maxDiffPos = QPoint(-1, -1);
-    if(ui.imageLabel[0]->openedImgType == OpenedImageType::NORMAL_IMG)
-    {
-        const ImgDiffResult result = compareNormalImage(ui.imageLabel[0]->pixMap, ui.imageLabel[1]->pixMap);
-        diffResult.report += result.report;
-        diffResult.maxDiffPos = result.maxDiffPos;
-    }
-    else if(ui.imageLabel[0]->openedImgType == OpenedImageType::PGM_IMG)
-    {
-        if(ui.imageLabel[0]->pgmDataBit != ui.imageLabel[1]->pgmDataBit)
+    auto checkBitWidthEqual = [this](int leftBits, int rightBits) -> bool {
+        if (leftBits != rightBits)
         {
             QMessageBox::critical(this, tr("error"), tr("left image bit width not equal to right side!"), QMessageBox::StandardButton::Close);
-            return;
+            return false;
         }
-        const ImgDiffResult result = comparePgmImage(ui.imageLabel[0]->pgmDataPtr, ui.imageLabel[1]->pgmDataPtr, ui.imageLabel[0]->pgmDataBit, originSize[0]);
-        diffResult.report += result.report;
-        diffResult.maxDiffPos = result.maxDiffPos;
-    }
-    else if(ui.imageLabel[0]->openedImgType == OpenedImageType::PNM_IMG)
+        return true;
+    };
+
+    ImgDiffResult result;
+    switch (leftWgt->openedImgType)
     {
-        if(ui.imageLabel[0]->pnmDataBit != ui.imageLabel[1]->pnmDataBit)
+    case OpenedImageType::NORMAL_IMG:
+        result = compareNormalImage(leftWgt->pixMap, rightWgt->pixMap);
+        break;
+    case OpenedImageType::PGM_IMG:
+        if (!checkBitWidthEqual(leftWgt->pgmDataBit, rightWgt->pgmDataBit))
         {
-            QMessageBox::critical(this, tr("error"), tr("left image bit width not equal to right side!"), QMessageBox::StandardButton::Close);
             return;
         }
-        const ImgDiffResult result = comparePnmImage(ui.imageLabel[0]->pnmDataPtr, ui.imageLabel[1]->pnmDataPtr, ui.imageLabel[0]->pnmDataBit, originSize[0]);
-        diffResult.report += result.report;
-        diffResult.maxDiffPos = result.maxDiffPos;
-    }
-    else if(ui.imageLabel[0]->openedImgType == OpenedImageType::RAW_IMG)
-    {
-        if(ui.imageLabel[0]->rawDataBit != ui.imageLabel[1]->rawDataBit)
+        result = compareSingleChannelImage(leftWgt->pgmDataPtr, rightWgt->pgmDataPtr, leftWgt->pgmDataBit, originSize[0]);
+        break;
+    case OpenedImageType::PNM_IMG:
+        if (!checkBitWidthEqual(leftWgt->pnmDataBit, rightWgt->pnmDataBit))
         {
-            QMessageBox::critical(this, tr("error"), tr("left image bit width not equal to right side!"), QMessageBox::StandardButton::Close);
             return;
         }
-        const ImgDiffResult result = compareRawImage(ui.imageLabel[0]->rawDataPtr, ui.imageLabel[1]->rawDataPtr, ui.imageLabel[0]->rawDataBit, originSize[0]);
-        diffResult.report += result.report;
-        diffResult.maxDiffPos = result.maxDiffPos;
-    }
-    else if(ui.imageLabel[0]->openedImgType == OpenedImageType::RGB_IMG)
-    {
-        if(ui.imageLabel[0]->rgbDataBit != ui.imageLabel[1]->rgbDataBit)
+        result = compareInterleavedRgbImage(leftWgt->pnmDataPtr, rightWgt->pnmDataPtr, leftWgt->pnmDataBit, originSize[0]);
+        break;
+    case OpenedImageType::RAW_IMG:
+        if (!checkBitWidthEqual(leftWgt->rawDataBit, rightWgt->rawDataBit))
         {
-            QMessageBox::critical(this, tr("error"), tr("left image bit width not equal to right side!"), QMessageBox::StandardButton::Close);
             return;
         }
-        const ImgDiffResult result = comparePnmImage(ui.imageLabel[0]->rgbDataPtr, ui.imageLabel[1]->rgbDataPtr, ui.imageLabel[0]->rgbDataBit, originSize[0]);
-        diffResult.report += result.report;
-        diffResult.maxDiffPos = result.maxDiffPos;
-    }
-    else if(ui.imageLabel[0]->openedImgType == OpenedImageType::YUV_IMG)
-    {
-        if(ui.imageLabel[0]->yuvDataBit != ui.imageLabel[1]->yuvDataBit)
+        result = compareSingleChannelImage(leftWgt->rawDataPtr, rightWgt->rawDataPtr, leftWgt->rawDataBit, originSize[0]);
+        break;
+    case OpenedImageType::RGB_IMG:
+        if (!checkBitWidthEqual(leftWgt->rgbDataBit, rightWgt->rgbDataBit))
         {
-            QMessageBox::critical(this, tr("error"), tr("left image bit width not equal to right side!"), QMessageBox::StandardButton::Close);
             return;
         }
-        if(ui.imageLabel[0]->yuvType != ui.imageLabel[1]->yuvType)
+        result = compareInterleavedRgbImage(leftWgt->rgbDataPtr, rightWgt->rgbDataPtr, leftWgt->rgbDataBit, originSize[0]);
+        break;
+    case OpenedImageType::YUV_IMG:
+        if (!checkBitWidthEqual(leftWgt->yuvDataBit, rightWgt->yuvDataBit))
+        {
+            return;
+        }
+        if (leftWgt->yuvType != rightWgt->yuvType)
         {
             QMessageBox::critical(this, tr("error"), tr("left image yuv type not equal to right side!"), QMessageBox::StandardButton::Close);
             return;
         }
-        const ImgDiffResult result = compareYuvImage(ui.imageLabel[0]->yuvDataPtr, ui.imageLabel[1]->yuvDataPtr, ui.imageLabel[0]->yuvDataBit, ui.imageLabel[0]->yuvType, originSize[0]);
-        diffResult.report += result.report;
-        diffResult.maxDiffPos = result.maxDiffPos;
+        result = compareYuvImage(leftWgt->yuvDataPtr, rightWgt->yuvDataPtr, leftWgt->yuvDataBit, leftWgt->yuvType, originSize[0]);
+        break;
+    default:
+        break;
     }
 
+    const QString report = QString("%1 <------> %2\n").arg(openedFile[0], openedFile[1]) + result.report;
     ImgDiffReportDlg dlg(this);
-    
-    dlg.setReportInfo(diffResult.report);
+    dlg.setReportInfo(report);
     if (dlg.exec() == ImgDiffReportDlg::GOTO_MAX_DIFF_RESULT)
     {
-        scrollToPixelPos(diffResult.maxDiffPos);
+        scrollToPixelPos(result.maxDiffPos);
     }
 }
 
-void IIViewer::scrollToPixelPos(const QPoint& pixelPos)
+void IIViewer::scrollToPixelPos(const QPoint &pixelPos)
 {
     if (pixelPos.x() < 0 || pixelPos.y() < 0)
     {
@@ -864,8 +469,8 @@ void IIViewer::scrollToPixelPos(const QPoint& pixelPos)
     ui.zoomRatioLabel->setText(ui.imageLabel[0]->zoomListLabel[targetZoomIdx]);
 
     const float scaleRatio = ui.imageLabel[0]->zoomList[ui.imageLabel[0]->zoomIdx];
-    const int targetX = int(pixelPos.x() * scaleRatio);
-    const int targetY = int(pixelPos.y() * scaleRatio);
+    const int targetX = static_cast<int>(static_cast<float>(pixelPos.x()) * scaleRatio);
+    const int targetY = static_cast<int>(static_cast<float>(pixelPos.y()) * scaleRatio);
 
     for (int idx = 0; idx < 2; ++idx)
     {
