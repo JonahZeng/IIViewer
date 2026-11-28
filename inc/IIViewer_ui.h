@@ -19,6 +19,38 @@ class IIViewer;
 
 namespace Ui
 {
+    struct RoiEditGroup
+    {
+        QLineEdit *startX = nullptr;
+        QLineEdit *startY = nullptr;
+        QLineEdit *endX = nullptr;
+        QLineEdit *endY = nullptr;
+        QPushButton *applyBtn = nullptr;
+
+        void clear() const
+        {
+            startX->clear();
+            startY->clear();
+            endX->clear();
+            endY->clear();
+        }
+
+        void setEnabled(bool enabled) const
+        {
+            startX->setEnabled(enabled);
+            startY->setEnabled(enabled);
+            endX->setEnabled(enabled);
+            endY->setEnabled(enabled);
+            applyBtn->setEnabled(enabled);
+        }
+
+        bool hasEmptyField() const
+        {
+            return startX->text().isEmpty() || startY->text().isEmpty() ||
+                   endX->text().isEmpty() || endY->text().isEmpty();
+        }
+    };
+
     class IIViewerUi
     {
     public:
@@ -64,19 +96,10 @@ namespace Ui
         QPushButton *imageDiffInfoBtn;
         QDockWidget *dataAnalyseDockWgt;
         QDockWidget *playListDockWgt;
-        QPushButton *paintOk0;
-        QPushButton *paintOk1;
+        std::array<RoiEditGroup, 2> roiEdits;
         QPushButton *syncRight;
         QPushButton *syncLeft;
         QPushButton *clearPaintBtn;
-        QLineEdit *start_x_edit0;
-        QLineEdit *start_y_edit0;
-        QLineEdit *start_x_edit1;
-        QLineEdit *start_y_edit1;
-        QLineEdit *end_x_edit0;
-        QLineEdit *end_y_edit0;
-        QLineEdit *end_x_edit1;
-        QLineEdit *end_y_edit1;
         // QPushButton *plot_rgb_contourf_line;
         // QPushButton *plot_rgb_hist;
         // QPushButton *plot_yuv_contourf_line;

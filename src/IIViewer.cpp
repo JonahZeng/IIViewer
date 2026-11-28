@@ -193,18 +193,18 @@ IIViewer::IIViewer(QString& needOpenFilePath, QWidget *parent) // NOLINT(readabi
         ui.themes.at(t_idx)->setChecked(t_idx == theme_idx);
     }
 
-    connect(ui.openFileLeftAction, &QAction::triggered, this, &IIViewer::onOpenFileAction);
-    connect(ui.openFileRightAction, &QAction::triggered, this, &IIViewer::onOpenFileAction);
-    connect(ui.openUrlLeftAction, &QAction::triggered, this, &IIViewer::onOpenUrlAction);
-    connect(ui.openUrlRightAction, &QAction::triggered, this, &IIViewer::onOpenUrlAction);
-    connect(ui.reloadFileLeftAction, &QAction::triggered, this, &IIViewer::onReloadFileAction);
-    connect(ui.reloadFileRightAction, &QAction::triggered, this, &IIViewer::onReloadFileAction);
+    connect(ui.openFileLeftAction, &QAction::triggered, this, [this]() { openFileDialog(LEFT_IMG_WIDGET); });
+    connect(ui.openFileRightAction, &QAction::triggered, this, [this]() { openFileDialog(RIGHT_IMG_WIDGET); });
+    connect(ui.openUrlLeftAction, &QAction::triggered, this, [this]() { openUrlDialog(LEFT_IMG_WIDGET); });
+    connect(ui.openUrlRightAction, &QAction::triggered, this, [this]() { openUrlDialog(RIGHT_IMG_WIDGET); });
+    connect(ui.reloadFileLeftAction, &QAction::triggered, this, [this]() { reloadPane(LEFT_IMG_WIDGET); });
+    connect(ui.reloadFileRightAction, &QAction::triggered, this, [this]() { reloadPane(RIGHT_IMG_WIDGET); });
     connect(ui.exchangeAreaPreviewBtn, &QPushButton::pressed, this, &IIViewer::exchangeRight2LeftImg);
     connect(ui.exchangeAreaPreviewBtn, &QPushButton::released, this, &IIViewer::restoreLeftImg);
     connect(ui.imageInfoBtn, &QPushButton::clicked, this, &IIViewer::showImageInfo);
     connect(ui.imageDiffInfoBtn, &QPushButton::clicked, this, &IIViewer::showImageDiffReport);
-    connect(ui.closeLeftAction, &QAction::triggered, this, &IIViewer::onCloseLeftFileAction);
-    connect(ui.closeRightAction, &QAction::triggered, this, &IIViewer::onCloseRightFileAction);
+    connect(ui.closeLeftAction, &QAction::triggered, this, [this]() { closeFile(LEFT_IMG_WIDGET); });
+    connect(ui.closeRightAction, &QAction::triggered, this, [this]() { closeFile(RIGHT_IMG_WIDGET); });
     connect(ui.exitAction, &QAction::triggered, this, [this]()
             { this->close(); });
     // connect(ui.aboutQtAction, &QAction::triggered, []()
@@ -218,57 +218,68 @@ IIViewer::IIViewer(QString& needOpenFilePath, QWidget *parent) // NOLINT(readabi
 
     connect(ui.penColorSetBtn, &QPushButton::clicked, this, &IIViewer::selectPenPaintColor);
     connect(ui.penWidthSbox, QOverload<int>::of(&QSpinBox::valueChanged), this, &IIViewer::setPenWidth);
-    for (auto &theme : ui.themes)
+    for (int i = 0; i < ui.themes.size(); ++i)
     {
-        connect(theme, &QAction::triggered, this, &IIViewer::setTheme);
+        connect(ui.themes.at(i), &QAction::triggered, this, [this, i]() { setTheme(i); });
     }
 
     connect(ui.useMoveToolAction, &QAction::triggered, this, &IIViewer::onUseMoveAction);
     connect(ui.useRoiToolAction, &QAction::triggered, this, &IIViewer::onUseRoiAction);
     connect(ui.sysOptionAction, &QAction::triggered, this, &IIViewer::onSysOptionAction);
-    connect(ui.workAreaSingleModeAction, &QAction::triggered, this, &IIViewer::onSingleImgModeAction);
-    connect(ui.workAreaDoubleModeAction, &QAction::triggered, this, &IIViewer::onDoubleImgModeAction);
+    connect(ui.workAreaSingleModeAction, &QAction::triggered, this, [this](bool checked) { applyWorkAreaMode(!checked); });
+    connect(ui.workAreaDoubleModeAction, &QAction::triggered, this, [this](bool checked) { applyWorkAreaMode(checked); });
 
-    connect(ui.paintOk0, &QPushButton::clicked, this, &IIViewer::handleInputPaintPos0);
-    connect(ui.paintOk1, &QPushButton::clicked, this, &IIViewer::handleInputPaintPos1);
-    connect(ui.syncRight, &QPushButton::clicked, this, &IIViewer::syncRightPos);
-    connect(ui.syncLeft, &QPushButton::clicked, this, &IIViewer::syncLeftPos);
+    connect(ui.syncRight, &QPushButton::clicked, this, [this]() { syncRoiEdits(LEFT_IMG_WIDGET, RIGHT_IMG_WIDGET); });
+    connect(ui.syncLeft, &QPushButton::clicked, this, [this]() { syncRoiEdits(RIGHT_IMG_WIDGET, LEFT_IMG_WIDGET); });
     connect(ui.clearPaintBtn, &QPushButton::clicked, this, &IIViewer::clearPaint);
 
-    // connect(ui.plot_rgb_contourf_line, &QPushButton::clicked, this, &IIViewer::plotRgbContourf);
-    // connect(ui.plot_rgb_hist, &QPushButton::clicked, this, &IIViewer::plotRgbHist);
-    connect(ui.imageLabel.at(LEFT_IMG_WIDGET), &ImageWidget::inform_real_Pos, this, &IIViewer::flushPaintPosEdit0);
-    connect(ui.imageLabel.at(RIGHT_IMG_WIDGET), &ImageWidget::inform_real_Pos, this, &IIViewer::flushPaintPosEdit1);
-    connect(ui.imageLabel.at(LEFT_IMG_WIDGET), &ImageWidget::inform_drag_img, this, &IIViewer::handleRightMouseBtnDrag0);
-    connect(ui.imageLabel.at(RIGHT_IMG_WIDGET), &ImageWidget::inform_drag_img, this, &IIViewer::handleRightMouseBtnDrag1);
-    connect(ui.imageLabel.at(LEFT_IMG_WIDGET), &ImageWidget::inform_zoom_in, this, &IIViewer::zoomIn1);
-    connect(ui.imageLabel.at(LEFT_IMG_WIDGET), &ImageWidget::inform_zoom_out, this, &IIViewer::zoomOut1);
-    connect(ui.imageLabel.at(RIGHT_IMG_WIDGET), &ImageWidget::inform_zoom_in, this, &IIViewer::zoomIn0);
-    connect(ui.imageLabel.at(RIGHT_IMG_WIDGET), &ImageWidget::inform_zoom_out, this, &IIViewer::zoomOut0);
-    connect(ui.imageLabel.at(LEFT_IMG_WIDGET), &ImageWidget::inform_change_master, this, [this]()
-        {
-            this->masterScrollarea = this->ui.scrollArea.at(LEFT_IMG_WIDGET);
-        });
-    connect(ui.imageLabel.at(RIGHT_IMG_WIDGET), &ImageWidget::inform_change_master, this, [this]()
-        {
-            this->masterScrollarea = this->ui.scrollArea.at(RIGHT_IMG_WIDGET);
-        });
-    connect(ui.imageLabel.at(LEFT_IMG_WIDGET), &ImageWidget::inform_open_file_selector, this, &IIViewer::onOpenFileAction);
-    connect(ui.imageLabel.at(RIGHT_IMG_WIDGET), &ImageWidget::inform_open_file_selector, this, &IIViewer::onOpenFileAction);
+    // 统一绑定左右视图的 ROI、缩放、拖拽、滚动条与快捷打开信号
+    for (int pane : {LEFT_IMG_WIDGET, RIGHT_IMG_WIDGET})
+    {
+        const int otherPane = (pane == LEFT_IMG_WIDGET) ? RIGHT_IMG_WIDGET : LEFT_IMG_WIDGET;
+        ImageWidget *label = ui.imageLabel.at(pane);
+        QScrollArea *scroll = ui.scrollArea.at(pane);
 
-    connect(ui.scrollArea.at(LEFT_IMG_WIDGET)->horizontalScrollBar(), &QScrollBar::valueChanged, this, &IIViewer::syncScrollArea1_horScBarVal);
-    connect(ui.scrollArea.at(LEFT_IMG_WIDGET)->verticalScrollBar(), &QScrollBar::valueChanged, this, &IIViewer::syncScrollArea1_verScBarVal);
-    connect(ui.scrollArea.at(LEFT_IMG_WIDGET)->horizontalScrollBar(), &QScrollBar::sliderPressed, this, &IIViewer::setScrollArea0Master);
-    connect(ui.scrollArea.at(LEFT_IMG_WIDGET)->verticalScrollBar(), &QScrollBar::sliderPressed, this, &IIViewer::setScrollArea0Master);
-    connect(ui.scrollArea.at(RIGHT_IMG_WIDGET)->horizontalScrollBar(), &QScrollBar::valueChanged, this, &IIViewer::syncScrollArea0_horScBarVal);
-    connect(ui.scrollArea.at(RIGHT_IMG_WIDGET)->verticalScrollBar(), &QScrollBar::valueChanged, this, &IIViewer::syncScrollArea0_verScBarVal);
-    connect(ui.scrollArea.at(RIGHT_IMG_WIDGET)->horizontalScrollBar(), &QScrollBar::sliderPressed, this, &IIViewer::setScrollArea1Master);
-    connect(ui.scrollArea.at(RIGHT_IMG_WIDGET)->verticalScrollBar(), &QScrollBar::sliderPressed, this, &IIViewer::setScrollArea1Master);
-    connect(ui.imageLabel.at(LEFT_IMG_WIDGET), &ImageWidget::inform_plot_contourf, this, &IIViewer::plotContourf);
-    connect(ui.imageLabel.at(RIGHT_IMG_WIDGET), &ImageWidget::inform_plot_contourf, this, &IIViewer::plotContourf);
+        connect(ui.roiEdits.at(pane).applyBtn, &QPushButton::clicked, this, [this, pane]() {
+            handleInputPaintPos(pane);
+        });
+        connect(label, &ImageWidget::inform_real_Pos, this, [this, pane](QPointF startPt, QPointF endPt) {
+            flushPaintPosEdit(pane, startPt, endPt);
+        });
+        connect(label, &ImageWidget::inform_drag_img, this, [this, pane](QPoint startPt, QPoint endPt) {
+            handleRightMouseBtnDrag(pane, startPt, endPt);
+        });
+        connect(label, &ImageWidget::inform_zoom_in, this, [this, otherPane](int zoomIdx) {
+            syncZoom(otherPane, zoomIdx, true);
+        });
+        connect(label, &ImageWidget::inform_zoom_out, this, [this, otherPane](int zoomIdx) {
+            syncZoom(otherPane, zoomIdx, false);
+        });
+        connect(label, &ImageWidget::inform_change_master, this, [this, pane]() {
+            masterScrollarea = ui.scrollArea.at(pane);
+        });
+        connect(label, &ImageWidget::inform_open_file_selector, this, [this, pane]() {
+            openFileDialog(pane);
+        });
+        connect(label, &ImageWidget::inform_plot_contourf, this, [this, pane]() {
+            plotContourf(pane);
+        });
+        connect(scroll->horizontalScrollBar(), &QScrollBar::valueChanged, this, [this, pane](int value) {
+            syncScrollBar(pane, Qt::Horizontal, value);
+        });
+        connect(scroll->verticalScrollBar(), &QScrollBar::valueChanged, this, [this, pane](int value) {
+            syncScrollBar(pane, Qt::Vertical, value);
+        });
+        connect(scroll->horizontalScrollBar(), &QScrollBar::sliderPressed, this, [this, pane]() {
+            masterScrollarea = ui.scrollArea.at(pane);
+        });
+        connect(scroll->verticalScrollBar(), &QScrollBar::sliderPressed, this, [this, pane]() {
+            masterScrollarea = ui.scrollArea.at(pane);
+        });
+    }
 
-    connect(ui.dataAnalyseAction, &QAction::toggled, this, &IIViewer::toggleDataAnalyseDockWgt);
-    connect(ui.playListAction, &QAction::toggled, this, &IIViewer::togglePlayListDockWgt);
+    connect(ui.dataAnalyseAction, &QAction::toggled, this, [this](bool checked) { toggleDockWidget(ui.dataAnalyseDockWgt, checked); });
+    connect(ui.playListAction, &QAction::toggled, this, [this](bool checked) { toggleDockWidget(ui.playListDockWgt, checked); });
 
     // Connect file history table hover event to show tooltip with file path
     connect(ui.fileHistoryTable, &QTableWidget::cellEntered, this, [this](int row, int column) {
@@ -503,12 +514,7 @@ void IIViewer::applyWorkAreaMode(bool doubleMode)
 
     ui.syncLeft->setEnabled(doubleMode);
     ui.syncRight->setEnabled(doubleMode);
-
-    ui.start_x_edit1->setEnabled(doubleMode);
-    ui.start_y_edit1->setEnabled(doubleMode);
-    ui.end_x_edit1->setEnabled(doubleMode);
-    ui.end_y_edit1->setEnabled(doubleMode);
-    ui.paintOk1->setEnabled(doubleMode);
+    ui.roiEdits.at(RIGHT_IMG_WIDGET).setEnabled(doubleMode);
 
     for (int i = 0; i < ui.fileHistoryTable->rowCount(); ++i)
     {
@@ -539,23 +545,13 @@ void IIViewer::applyWorkAreaMode(bool doubleMode)
     {
         if (ui.scrollArea.at(RIGHT_IMG_WIDGET)->horizontalScrollBar() != nullptr)
         {
-            syncScrollArea0_horScBarVal(ui.scrollArea.at(RIGHT_IMG_WIDGET)->horizontalScrollBar()->value());
+            syncScrollBar(RIGHT_IMG_WIDGET, Qt::Horizontal, ui.scrollArea.at(RIGHT_IMG_WIDGET)->horizontalScrollBar()->value());
         }
         if (ui.scrollArea.at(RIGHT_IMG_WIDGET)->verticalScrollBar() != nullptr)
         {
-            syncScrollArea0_verScBarVal(ui.scrollArea.at(RIGHT_IMG_WIDGET)->verticalScrollBar()->value());
+            syncScrollBar(RIGHT_IMG_WIDGET, Qt::Vertical, ui.scrollArea.at(RIGHT_IMG_WIDGET)->verticalScrollBar()->value());
         }
     }
-}
-
-void IIViewer::onSingleImgModeAction(bool check)
-{
-    applyWorkAreaMode(!check);
-}
-
-void IIViewer::onDoubleImgModeAction(bool check)
-{
-    applyWorkAreaMode(check);
 }
 
 void IIViewer::onSysOptionAction(bool check)
@@ -695,8 +691,8 @@ void IIViewer::closeEvent(QCloseEvent *event)
         settings.dataAnalyseDockVisible = ui.dataAnalyseAction->isChecked();
         settings.playListDockVisible = ui.playListAction->isChecked();
 
-        onCloseLeftFileAction();
-        onCloseRightFileAction();
+        closeFile(LEFT_IMG_WIDGET);
+        closeFile(RIGHT_IMG_WIDGET);
         QMainWindow::closeEvent(event);
         event->accept();
     }
@@ -786,18 +782,9 @@ void IIViewer::addFileToHistory(const QString &filePath)
     }
 }
 
-void IIViewer::onOpenFileAction()
+void IIViewer::openFileDialog(int pane)
 {
-    int targetPane = -1;
-    if (sender() == static_cast<QObject *>(ui.openFileLeftAction) || sender() == static_cast<QObject *>(ui.imageLabel.at(LEFT_IMG_WIDGET)))
-    {
-        targetPane = LEFT_IMG_WIDGET;
-    }
-    else if (sender() == static_cast<QObject *>(ui.openFileRightAction) || sender() == static_cast<QObject *>(ui.imageLabel.at(RIGHT_IMG_WIDGET)))
-    {
-        targetPane = RIGHT_IMG_WIDGET;
-    }
-    if (targetPane < 0)
+    if (pane != LEFT_IMG_WIDGET && pane != RIGHT_IMG_WIDGET)
     {
         return;
     }
@@ -817,7 +804,7 @@ void IIViewer::onOpenFileAction()
         return;
     }
 
-    openLocalFile(fileName, targetPane, true);
+    openLocalFile(fileName, pane, true);
 }
 
 /**
@@ -1116,47 +1103,12 @@ void IIViewer::closeFile(int pane)
     }
 
     setTitle();
-    if (pane == LEFT_IMG_WIDGET)
-    {
-        ui.start_x_edit0->clear();
-        ui.start_y_edit0->clear();
-        ui.end_x_edit0->clear();
-        ui.end_y_edit0->clear();
-    }
-    else
-    {
-        ui.start_x_edit1->clear();
-        ui.start_y_edit1->clear();
-        ui.end_x_edit1->clear();
-        ui.end_y_edit1->clear();
-    }
+    ui.roiEdits.at(pane).clear();
 
     resetEmptyContainerSize(pane);
 
     emit updateExchangeBtnStatus();
     emit updateZoomLabelStatus();
-}
-
-void IIViewer::onCloseLeftFileAction()
-{
-    closeFile(LEFT_IMG_WIDGET);
-}
-
-void IIViewer::onCloseRightFileAction()
-{
-    closeFile(RIGHT_IMG_WIDGET);
-}
-
-void IIViewer::onReloadFileAction()
-{
-    if (sender() == static_cast<QObject *>(ui.reloadFileLeftAction))
-    {
-        reloadPane(LEFT_IMG_WIDGET);
-    }
-    else if (sender() == static_cast<QObject *>(ui.reloadFileRightAction))
-    {
-        reloadPane(RIGHT_IMG_WIDGET);
-    }
 }
 
 void IIViewer::setPenWidth(int width)
@@ -1190,8 +1142,8 @@ void IIViewer::refreshIcons()
     ui.exchangeAreaPreviewBtn->setIcon(QIcon(iconPath("right2left")));
     ui.imageInfoBtn->setIcon(QIcon(iconPath("img-info")));
     ui.imageDiffInfoBtn->setIcon(QIcon(iconPath("compare_diff")));
-    ui.paintOk0->setIcon(QIcon(iconPath("check-lg")));
-    ui.paintOk1->setIcon(QIcon(iconPath("check-lg")));
+    ui.roiEdits.at(LEFT_IMG_WIDGET).applyBtn->setIcon(QIcon(iconPath("check-lg")));
+    ui.roiEdits.at(RIGHT_IMG_WIDGET).applyBtn->setIcon(QIcon(iconPath("check-lg")));
     ui.syncRight->setIcon(QIcon(iconPath("arrow-right-short")));
     ui.syncLeft->setIcon(QIcon(iconPath("arrow-left-short")));
     ui.clearPaintBtn->setIcon(QIcon(iconPath("eraser")));
@@ -1230,23 +1182,19 @@ void IIViewer::refreshIcons()
     }
 }
 
-void IIViewer::setTheme()
+void IIViewer::setTheme(int themeIdx)
 {
-    int t_idx = 0;
-    auto themeKeys = QStyleFactory::keys();
-    for (auto &theme : ui.themes)
+    const QStringList themeKeys = QStyleFactory::keys();
+    if (themeIdx < 0 || themeIdx >= themeKeys.size() || themeIdx >= ui.themes.size())
     {
-        if (sender() == static_cast<QObject *>(theme))
-        {
-            QApplication::setStyle(themeKeys.at(t_idx));
-            settings.theme = themeKeys.at(t_idx);
-            theme->setChecked(true);
-        }
-        else
-        {
-            theme->setChecked(false);
-        }
-        ++t_idx;
+        return;
+    }
+
+    QApplication::setStyle(themeKeys.at(themeIdx));
+    settings.theme = themeKeys.at(themeIdx);
+    for (int i = 0; i < ui.themes.size(); ++i)
+    {
+        ui.themes.at(i)->setChecked(i == themeIdx);
     }
 }
 
@@ -1273,153 +1221,68 @@ void IIViewer::toggleDockWidget(QDockWidget *dock, bool checked)
     resizeEvent(&event);
 }
 
-void IIViewer::toggleDataAnalyseDockWgt(bool checked)
+void IIViewer::syncRoiEdits(int srcPane, int dstPane) const
 {
-    toggleDockWidget(ui.dataAnalyseDockWgt, checked);
+    const auto &src = ui.roiEdits.at(srcPane);
+    const auto &dst = ui.roiEdits.at(dstPane);
+    dst.startX->setText(src.startX->text());
+    dst.startY->setText(src.startY->text());
+    dst.endX->setText(src.endX->text());
+    dst.endY->setText(src.endY->text());
 }
 
-void IIViewer::togglePlayListDockWgt(bool checked)
-{
-    toggleDockWidget(ui.playListDockWgt, checked);
-}
-
-void IIViewer::syncRightPos() const
-{
-    ui.start_x_edit1->setText(ui.start_x_edit0->text());
-    ui.start_y_edit1->setText(ui.start_y_edit0->text());
-    ui.end_x_edit1->setText(ui.end_x_edit0->text());
-    ui.end_y_edit1->setText(ui.end_y_edit0->text());
-}
-
-void IIViewer::syncLeftPos() const
-{
-    ui.start_x_edit0->setText(ui.start_x_edit1->text());
-    ui.start_y_edit0->setText(ui.start_y_edit1->text());
-    ui.end_x_edit0->setText(ui.end_x_edit1->text());
-    ui.end_y_edit0->setText(ui.end_y_edit1->text());
-}
-
-void IIViewer::flushPaintPosEdit0(QPointF startPt, QPointF endPt) const
+void IIViewer::flushPaintPosEdit(int pane, QPointF startPt, QPointF endPt) const
 {
     const QPoint realStartPt = startPt.toPoint();
     const QPoint realEndPt = endPt.toPoint();
-    ui.start_x_edit0->setText(QString::asprintf("%d", realStartPt.x()));
-    ui.start_y_edit0->setText(QString::asprintf("%d", realStartPt.y()));
-    ui.end_x_edit0->setText(QString::asprintf("%d", realEndPt.x()));
-    ui.end_y_edit0->setText(QString::asprintf("%d", realEndPt.y()));
+    const auto &edits = ui.roiEdits.at(pane);
+    edits.startX->setText(QString::asprintf("%d", realStartPt.x()));
+    edits.startY->setText(QString::asprintf("%d", realStartPt.y()));
+    edits.endX->setText(QString::asprintf("%d", realEndPt.x()));
+    edits.endY->setText(QString::asprintf("%d", realEndPt.y()));
 }
 
-void IIViewer::flushPaintPosEdit1(QPointF startPt, QPointF endPt) const
+void IIViewer::handleInputPaintPos(int pane)
 {
-    const QPoint realStartPt = startPt.toPoint();
-    const QPoint realEndPt = endPt.toPoint();
-    ui.start_x_edit1->setText(QString::asprintf("%d", realStartPt.x()));
-    ui.start_y_edit1->setText(QString::asprintf("%d", realStartPt.y()));
-    ui.end_x_edit1->setText(QString::asprintf("%d", realEndPt.x()));
-    ui.end_y_edit1->setText(QString::asprintf("%d", realEndPt.y()));
+    ImageWidget *widget = ui.imageLabel.at(pane);
+    const auto &edits = ui.roiEdits.at(pane);
+    if (widget->pixMap == nullptr || edits.hasEmptyField())
+    {
+        return;
+    }
+
+    const int maxWidth = widget->pixMap->width();
+    const int maxHeight = widget->pixMap->height();
+    const int start_x = std::min(edits.startX->text().toInt(), maxWidth);
+    const int start_y = std::min(edits.startY->text().toInt(), maxHeight);
+    const int end_x = std::min(edits.endX->text().toInt(), maxWidth);
+    const int end_y = std::min(edits.endY->text().toInt(), maxHeight);
+    const float scale_ratio = widget->zoomList.at(widget->zoomIdx);
+    widget->ptCodInfo.paintCoordinates.at(0) = QPoint(static_cast<int>(static_cast<float>(start_x) * scale_ratio), static_cast<int>(static_cast<float>(start_y) * scale_ratio));
+    widget->ptCodInfo.paintCoordinates.at(1) = QPoint(static_cast<int>(static_cast<float>(end_x) * scale_ratio), static_cast<int>(static_cast<float>(end_y) * scale_ratio));
+    widget->ptCodInfo.originPaintCoordinates.at(0) = QPoint(start_x, start_y);
+    widget->ptCodInfo.originPaintCoordinates.at(1) = QPoint(end_x, end_y);
+    widget->ptCodInfo.originScaleRatio = 1.0F;
+    widget->paintEnd = true;
+    widget->repaint();
 }
 
-void IIViewer::handleInputPaintPos0()
+void IIViewer::plotContourf(int pane)
 {
-    if (ui.imageLabel.at(LEFT_IMG_WIDGET)->pixMap == nullptr)
-    {
-        return;
-    }
-    if (ui.start_x_edit0->text().length() == 0 || ui.start_y_edit0->text().length() == 0 || ui.end_x_edit0->text().length() == 0 || ui.end_y_edit0->text().length() == 0)
+    if (pane != LEFT_IMG_WIDGET && pane != RIGHT_IMG_WIDGET)
     {
         return;
     }
 
-    const int maxWidth = ui.imageLabel.at(LEFT_IMG_WIDGET)->pixMap->width();
-    const int maxHeight = ui.imageLabel.at(LEFT_IMG_WIDGET)->pixMap->height();
-    int start_x = ui.start_x_edit0->text().toInt();
-    start_x = start_x >= maxWidth ? maxWidth : start_x;
-    int start_y = ui.start_y_edit0->text().toInt();
-    start_y = start_y >= maxHeight ? maxHeight : start_y;
-    int end_x = ui.end_x_edit0->text().toInt();
-    end_x = end_x >= maxWidth ? maxWidth : end_x;
-    int end_y = ui.end_y_edit0->text().toInt();
-    end_y = end_y >= maxHeight ? maxHeight : end_y;
-    const float scale_ratio = ui.imageLabel.at(0)->zoomList.at(ui.imageLabel.at(0)->zoomIdx);
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->ptCodInfo.paintCoordinates.at(0) = QPoint(static_cast<int>(static_cast<float>(start_x) * scale_ratio), static_cast<int>(static_cast<float>(start_y) * scale_ratio));
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->ptCodInfo.paintCoordinates.at(1) = QPoint(static_cast<int>(static_cast<float>(end_x) * scale_ratio), static_cast<int>(static_cast<float>(end_y) * scale_ratio));
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->ptCodInfo.originPaintCoordinates.at(0) = QPoint(start_x, start_y);
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->ptCodInfo.originPaintCoordinates.at(1) = QPoint(end_x, end_y);
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->ptCodInfo.originScaleRatio = 1.0F;
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->paintEnd = true;
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->repaint();
-}
-
-void IIViewer::handleInputPaintPos1()
-{
-    if (ui.imageLabel.at(RIGHT_IMG_WIDGET)->pixMap == nullptr)
-    {
-        return;
-    }
-    if (ui.start_x_edit1->text().length() == 0 || ui.start_y_edit1->text().length() == 0 || ui.end_x_edit1->text().length() == 0 || ui.end_y_edit1->text().length() == 0)
+    ImageWidget *srcWidget = ui.imageLabel.at(pane);
+    const auto &edits = ui.roiEdits.at(pane);
+    if (srcWidget->pixMap == nullptr || edits.hasEmptyField())
     {
         return;
     }
 
-    const int maxWidth = ui.imageLabel.at(RIGHT_IMG_WIDGET)->pixMap->width();
-    const int maxHeight = ui.imageLabel.at(RIGHT_IMG_WIDGET)->pixMap->height();
-    int start_x = ui.start_x_edit1->text().toInt();
-    start_x = start_x >= maxWidth ? maxWidth : start_x;
-    int start_y = ui.start_y_edit1->text().toInt();
-    start_y = start_y >= maxHeight ? maxHeight : start_y;
-    int end_x = ui.end_x_edit1->text().toInt();
-    end_x = end_x >= maxWidth ? maxWidth : end_x;
-    int end_y = ui.end_y_edit1->text().toInt();
-    end_y = end_y >= maxHeight ? maxHeight : end_y;
-    const float scale_ratio = ui.imageLabel.at(RIGHT_IMG_WIDGET)->zoomList.at(ui.imageLabel.at(RIGHT_IMG_WIDGET)->zoomIdx);
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->ptCodInfo.paintCoordinates.at(0) = QPoint(static_cast<int>(static_cast<float>(start_x) * scale_ratio), static_cast<int>(static_cast<float>(start_y) * scale_ratio));
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->ptCodInfo.paintCoordinates.at(1) = QPoint(static_cast<int>(static_cast<float>(end_x) * scale_ratio), static_cast<int>(static_cast<float>(end_y) * scale_ratio));
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->ptCodInfo.originPaintCoordinates.at(0) = QPoint(start_x, start_y);
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->ptCodInfo.originPaintCoordinates.at(1) = QPoint(end_x, end_y);
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->ptCodInfo.originScaleRatio = 1.0F;
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->paintEnd = true;
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->repaint();
-}
-
-void IIViewer::plotContourf()
-{
-    // Distinguish which image widget triggered the signal
-    ImageWidget *srcWidget = nullptr;
-    int editIndex = 0;
-    if (sender() == static_cast<QObject *>(ui.imageLabel.at(LEFT_IMG_WIDGET)))
-    {
-        srcWidget = ui.imageLabel.at(LEFT_IMG_WIDGET);
-        editIndex = 0;
-    }
-    else if (sender() == static_cast<QObject *>(ui.imageLabel.at(RIGHT_IMG_WIDGET)))
-    {
-        srcWidget = ui.imageLabel.at(RIGHT_IMG_WIDGET);
-        editIndex = 1;
-    }
-    else
-    {
-        return;
-    }
-
-    // Check whether the source widget has a valid pixmap
-    if (srcWidget->pixMap == nullptr)
-    {
-        return;
-    }
-
-    // Pick the matching coordinate edit fields (edit0 for left, edit1 for right)
-    const QLineEdit *startXEdit = (editIndex == 0) ? ui.start_x_edit0 : ui.start_x_edit1;
-    const QLineEdit *startYEdit = (editIndex == 0) ? ui.start_y_edit0 : ui.start_y_edit1;
-    const QLineEdit *endXEdit = (editIndex == 0) ? ui.end_x_edit0 : ui.end_x_edit1;
-    const QLineEdit *endYEdit = (editIndex == 0) ? ui.end_y_edit0 : ui.end_y_edit1;
-
-    if (startXEdit->text().isEmpty() || startYEdit->text().isEmpty() || endXEdit->text().isEmpty() || endYEdit->text().isEmpty())
-    {
-        return;
-    }
-
-    const QPoint st0(startXEdit->text().toInt(), startYEdit->text().toInt());
-    const QPoint st1(endXEdit->text().toInt(), endYEdit->text().toInt());
+    const QPoint st0(edits.startX->text().toInt(), edits.startY->text().toInt());
+    const QPoint st1(edits.endX->text().toInt(), edits.endY->text().toInt());
 
     DataVisualDialog *dlg = new DataVisualDialog(this, true, srcWidget, st0, st1);
     dlg->setAttribute(Qt::WA_DeleteOnClose);
@@ -1444,210 +1307,76 @@ void IIViewer::selectPenPaintColor()
     ui.penColorSetBtn->setIcon(penColorBtnIcon);
 }
 
-void IIViewer::zoomIn0(int zoomIdx)
+void IIViewer::syncZoom(int targetPane, int zoomIdx, bool isZoomIn)
 {
-    masterScrollarea = ui.scrollArea.at(1);
-    if (zoomIdx <= ZOOM_LIST_LENGTH - 1 && zoomIdx >= 0)
+    const int srcPane = (targetPane == LEFT_IMG_WIDGET) ? RIGHT_IMG_WIDGET : LEFT_IMG_WIDGET;
+    masterScrollarea = ui.scrollArea.at(srcPane);
+    if (zoomIdx >= 0 && zoomIdx < ZOOM_LIST_LENGTH)
     {
-        ui.zoomRatioLabel->setText(ui.imageLabel.at(0)->zoomListLabel.at(zoomIdx));
+        ui.zoomRatioLabel->setText(ui.imageLabel.at(targetPane)->zoomListLabel.at(zoomIdx));
     }
-    if (ui.imageLabel.at(0)->pixMap != nullptr)
+    if (ui.imageLabel.at(targetPane)->pixMap != nullptr)
     {
-        ui.imageLabel.at(0)->zoomIn(zoomIdx);
-        ui.imageLabelContianer.at(0)->resize(ui.imageLabelContianer.at(1)->size());
-        ui.imageLabelContianer.at(0)->layout()->setContentsMargins(ui.imageLabelContianer.at(1)->layout()->contentsMargins());
-    }
-}
-
-/**
- * @brief 由left widget触发的信号，right widget响应
- * 
- * @param zoomIdx 
- */
-void IIViewer::zoomIn1(int zoomIdx)
-{
-    masterScrollarea = ui.scrollArea.at(0);
-    if (zoomIdx <= ZOOM_LIST_LENGTH - 1 && zoomIdx >= 0)
-    {
-        ui.zoomRatioLabel->setText(ui.imageLabel.at(1)->zoomListLabel.at(zoomIdx));
-    }
-    if (ui.imageLabel.at(1)->pixMap != nullptr)
-    {
-        ui.imageLabel.at(1)->zoomIn(zoomIdx);
-        ui.imageLabelContianer.at(1)->resize(ui.imageLabelContianer.at(0)->size());
-        ui.imageLabelContianer.at(1)->layout()->setContentsMargins(ui.imageLabelContianer.at(0)->layout()->contentsMargins());
-    }
-}
-
-/**
- * @brief 由right widget触发的信号，left widget响应
- * 
- * @param zoomIdx 
- */
-void IIViewer::zoomOut0(int zoomIdx)
-{
-    masterScrollarea = ui.scrollArea.at(1);
-    if (zoomIdx <= ZOOM_LIST_LENGTH - 1 && zoomIdx >= 0)
-    {
-        ui.zoomRatioLabel->setText(ui.imageLabel.at(0)->zoomListLabel.at(zoomIdx));
-    }
-    if (ui.imageLabel.at(0)->pixMap != nullptr)
-    {
-        ui.imageLabel.at(0)->zoomOut(zoomIdx);
-        ui.imageLabelContianer.at(0)->resize(ui.imageLabelContianer.at(1)->size());
-        ui.imageLabelContianer.at(0)->layout()->setContentsMargins(ui.imageLabelContianer.at(1)->layout()->contentsMargins());
-    }
-}
-
-void IIViewer::zoomOut1(int zoomIdx)
-{
-    masterScrollarea = ui.scrollArea.at(0);
-    if (zoomIdx <= ZOOM_LIST_LENGTH - 1 && zoomIdx >= 0)
-    {
-        ui.zoomRatioLabel->setText(ui.imageLabel.at(1)->zoomListLabel.at(zoomIdx));
-    }
-    if (ui.imageLabel.at(1)->pixMap != nullptr)
-    {
-        ui.imageLabel.at(1)->zoomOut(zoomIdx);
-        ui.imageLabelContianer.at(1)->resize(ui.imageLabelContianer.at(0)->size());
-        ui.imageLabelContianer.at(1)->layout()->setContentsMargins(ui.imageLabelContianer.at(0)->layout()->contentsMargins());
+        if (isZoomIn)
+        {
+            ui.imageLabel.at(targetPane)->zoomIn(zoomIdx);
+        }
+        else
+        {
+            ui.imageLabel.at(targetPane)->zoomOut(zoomIdx);
+        }
+        ui.imageLabelContianer.at(targetPane)->resize(ui.imageLabelContianer.at(srcPane)->size());
+        ui.imageLabelContianer.at(targetPane)->layout()->setContentsMargins(ui.imageLabelContianer.at(srcPane)->layout()->contentsMargins());
     }
 }
 
 void IIViewer::clearPaint()
 {
-    ui.start_x_edit1->clear();
-    ui.start_y_edit1->clear();
-    ui.end_x_edit1->clear();
-    ui.end_y_edit1->clear();
-    ui.start_x_edit0->clear();
-    ui.start_y_edit0->clear();
-    ui.end_x_edit0->clear();
-    ui.end_y_edit0->clear();
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->ptCodInfo.paintCoordinates.at(0) = QPoint();
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->ptCodInfo.paintCoordinates.at(1) = QPoint();
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->ptCodInfo.originPaintCoordinates.at(0) = QPoint();
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->ptCodInfo.originPaintCoordinates.at(1) = QPoint();
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->ptCodInfo.originScaleRatio = 1.0F;
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->ptCodInfo.paintCoordinates.at(0) = QPoint();
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->ptCodInfo.paintCoordinates.at(1) = QPoint();
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->ptCodInfo.originPaintCoordinates.at(0) = QPoint();
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->ptCodInfo.originPaintCoordinates.at(1) = QPoint();
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->ptCodInfo.originScaleRatio = 1.0F;
-    ui.imageLabel.at(LEFT_IMG_WIDGET)->repaint();
-    ui.imageLabel.at(RIGHT_IMG_WIDGET)->repaint();
+    for (int pane : {LEFT_IMG_WIDGET, RIGHT_IMG_WIDGET})
+    {
+        ui.roiEdits.at(pane).clear();
+        ImageWidget *widget = ui.imageLabel.at(pane);
+        widget->ptCodInfo.paintCoordinates.at(0) = QPoint();
+        widget->ptCodInfo.paintCoordinates.at(1) = QPoint();
+        widget->ptCodInfo.originPaintCoordinates.at(0) = QPoint();
+        widget->ptCodInfo.originPaintCoordinates.at(1) = QPoint();
+        widget->ptCodInfo.originScaleRatio = 1.0F;
+        widget->repaint();
+    }
 }
 
-void IIViewer::handleRightMouseBtnDrag0(QPointF startPt, QPointF endPt)
+void IIViewer::handleRightMouseBtnDrag(int pane, QPointF startPt, QPointF endPt)
 {
-    if (!ui.scrollArea.at(0)->horizontalScrollBar()->isVisible() && !ui.scrollArea.at(0)->verticalScrollBar()->isVisible())
+    QScrollArea *scroll = ui.scrollArea.at(pane);
+    if (!scroll->horizontalScrollBar()->isVisible() && !scroll->verticalScrollBar()->isVisible())
     {
         return;
     }
-    masterScrollarea = ui.scrollArea.at(0);
-    const int curHscrollVal = ui.scrollArea.at(0)->horizontalScrollBar()->value();
+    masterScrollarea = scroll;
+    const int curHscrollVal = scroll->horizontalScrollBar()->value();
     const int delta_x = static_cast<int>(startPt.x() - endPt.x());
-    const int curVscrollVal = ui.scrollArea.at(0)->verticalScrollBar()->value();
+    const int curVscrollVal = scroll->verticalScrollBar()->value();
     const int delta_y = static_cast<int>(startPt.y() - endPt.y());
-    ui.scrollArea.at(0)->horizontalScrollBar()->setValue(curHscrollVal + delta_x);
-    ui.scrollArea.at(0)->verticalScrollBar()->setValue(curVscrollVal + delta_y);
+    scroll->horizontalScrollBar()->setValue(curHscrollVal + delta_x);
+    scroll->verticalScrollBar()->setValue(curVscrollVal + delta_y);
 }
 
-void IIViewer::handleRightMouseBtnDrag1(QPointF startPt, QPointF endPt)
+void IIViewer::syncScrollBar(int srcPane, Qt::Orientation orientation, int value)
 {
-    if (!ui.scrollArea.at(1)->horizontalScrollBar()->isVisible() && !ui.scrollArea.at(1)->verticalScrollBar()->isVisible())
-    {
-        return;
-    }
-    masterScrollarea = ui.scrollArea.at(1);
-    const int curHscrollVal = ui.scrollArea.at(1)->horizontalScrollBar()->value();
-    const int delta_x = static_cast<int>(startPt.x() - endPt.x());
-    const int curVscrollVal = ui.scrollArea.at(1)->verticalScrollBar()->value();
-    const int delta_y = static_cast<int>(startPt.y() - endPt.y());
-    ui.scrollArea.at(1)->horizontalScrollBar()->setValue(curHscrollVal + delta_x);
-    ui.scrollArea.at(1)->verticalScrollBar()->setValue(curVscrollVal + delta_y);
-}
-
-/**
- * @brief 同步left image widget horizontal bar value
- * 
- * @param value horizontal bar value
- */
-void IIViewer::syncScrollArea1_horScBarVal(int value)
-{
-    ui.imageLabel.at(0)->update(ui.imageLabel.at(0)->zoomTextRect.toRect());
-    ui.imageLabel.at(0)->update(ui.imageLabel.at(0)->pixValPaintRect.toRect());
-    if (ui.imageLabel.at(1)->pixMap == nullptr)
-    {
-        return;
-    }
-    if (masterScrollarea == ui.scrollArea.at(1))
+    const int dstPane = (srcPane == LEFT_IMG_WIDGET) ? RIGHT_IMG_WIDGET : LEFT_IMG_WIDGET;
+    ui.imageLabel.at(srcPane)->update(ui.imageLabel.at(srcPane)->zoomTextRect.toRect());
+    ui.imageLabel.at(srcPane)->update(ui.imageLabel.at(srcPane)->pixValPaintRect.toRect());
+    if (ui.imageLabel.at(dstPane)->pixMap == nullptr || masterScrollarea == ui.scrollArea.at(dstPane))
     {
         return;
     }
 
-    ui.imageLabelContianer.at(1)->layout()->setContentsMargins(ui.imageLabelContianer.at(0)->layout()->contentsMargins());
-    ui.imageLabelContianer.at(1)->resize(ui.imageLabelContianer.at(0)->size());
-    ui.scrollArea.at(1)->horizontalScrollBar()->setValue(value);
-}
-
-/**
- * @brief 同步left image widget vertical bar value
- * 
- * @param value vertical bar value
- */
-void IIViewer::syncScrollArea1_verScBarVal(int value)
-{
-    ui.imageLabel.at(0)->update(ui.imageLabel.at(0)->zoomTextRect.toRect());
-    ui.imageLabel.at(0)->update(ui.imageLabel.at(0)->pixValPaintRect.toRect());
-    if (ui.imageLabel.at(1)->pixMap == nullptr)
-    {
-        return;
-    }
-    if (masterScrollarea == ui.scrollArea.at(1))
-    {
-        return;
-    }
-
-    ui.imageLabelContianer.at(1)->layout()->setContentsMargins(ui.imageLabelContianer.at(0)->layout()->contentsMargins());
-    ui.imageLabelContianer.at(1)->resize(ui.imageLabelContianer.at(0)->size());
-    ui.scrollArea.at(1)->verticalScrollBar()->setValue(value);
-}
-
-void IIViewer::syncScrollArea0_horScBarVal(int value)
-{
-    ui.imageLabel.at(1)->update(ui.imageLabel.at(1)->zoomTextRect.toRect());
-    ui.imageLabel.at(1)->update(ui.imageLabel.at(1)->pixValPaintRect.toRect());
-    if (ui.imageLabel.at(0)->pixMap == nullptr)
-    {
-        return;
-    }
-    if (masterScrollarea == ui.scrollArea.at(0))
-    {
-        return;
-    }
-
-    ui.imageLabelContianer.at(0)->layout()->setContentsMargins(ui.imageLabelContianer.at(1)->layout()->contentsMargins());
-    ui.imageLabelContianer.at(0)->resize(ui.imageLabelContianer.at(1)->size());
-    ui.scrollArea.at(0)->horizontalScrollBar()->setValue(value);
-}
-
-void IIViewer::syncScrollArea0_verScBarVal(int value)
-{
-    ui.imageLabel.at(1)->update(ui.imageLabel.at(1)->zoomTextRect.toRect());
-    ui.imageLabel.at(1)->update(ui.imageLabel.at(1)->pixValPaintRect.toRect());
-    if (ui.imageLabel.at(0)->pixMap == nullptr)
-    {
-        return;
-    }
-    if (masterScrollarea == ui.scrollArea.at(0))
-    {
-        return;
-    }
-
-    ui.imageLabelContianer.at(0)->layout()->setContentsMargins(ui.imageLabelContianer.at(1)->layout()->contentsMargins());
-    ui.imageLabelContianer.at(0)->resize(ui.imageLabelContianer.at(1)->size());
-    ui.scrollArea.at(0)->verticalScrollBar()->setValue(value);
+    ui.imageLabelContianer.at(dstPane)->layout()->setContentsMargins(ui.imageLabelContianer.at(srcPane)->layout()->contentsMargins());
+    ui.imageLabelContianer.at(dstPane)->resize(ui.imageLabelContianer.at(srcPane)->size());
+    QScrollBar *dstBar = (orientation == Qt::Horizontal)
+                             ? ui.scrollArea.at(dstPane)->horizontalScrollBar()
+                             : ui.scrollArea.at(dstPane)->verticalScrollBar();
+    dstBar->setValue(value);
 }
 
 void IIViewer::dragEnterEvent(QDragEnterEvent *event)

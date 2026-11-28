@@ -12,6 +12,7 @@
 #include "IIViewer.h"
 
 Ui::IIViewerUi::IIViewerUi() : titleBar(nullptr), toolBar(nullptr), openFileLeftAction(nullptr), openFileRightAction(nullptr),
+    openUrlLeftAction(nullptr), openUrlRightAction(nullptr),
     reloadFileLeftAction(nullptr), reloadFileRightAction(nullptr),
     exitAction(nullptr),
     closeLeftAction(nullptr), closeRightAction(nullptr), dataAnalyseAction(nullptr), playListAction(nullptr), // aboutQtAction(nullptr), 
@@ -22,10 +23,8 @@ Ui::IIViewerUi::IIViewerUi() : titleBar(nullptr), toolBar(nullptr), openFileLeft
     scrollArea{nullptr, nullptr}, scrollAreaCenterFrame(nullptr), imageLabelContianer{nullptr, nullptr}, imageLabel{nullptr, nullptr},
     zoomRatioLabel(nullptr), exchangeAreaPreviewBtn(nullptr),
     imageInfoBtn(nullptr), imageDiffInfoBtn(nullptr),
-    dataAnalyseDockWgt(nullptr), playListDockWgt(nullptr), paintOk0(nullptr), paintOk1(nullptr),
-    syncRight(nullptr), syncLeft(nullptr), clearPaintBtn(nullptr), start_x_edit0(nullptr), start_y_edit0(nullptr),
-    start_x_edit1(nullptr), start_y_edit1(nullptr), end_x_edit0(nullptr), end_y_edit0(nullptr), end_x_edit1(nullptr),
-    end_y_edit1(nullptr),
+    dataAnalyseDockWgt(nullptr), playListDockWgt(nullptr),
+    syncRight(nullptr), syncLeft(nullptr), clearPaintBtn(nullptr),
     // plot_rgb_contourf_line(nullptr), plot_rgb_hist(nullptr), plot_yuv_contourf_line(nullptr),
     // plot_yuv_hist(nullptr), 
     fileHistoryTable(nullptr)
@@ -297,36 +296,33 @@ void Ui::IIViewerUi::createDockWidget0(IIViewer *mainWindow)
     toolBoxContainer->setLayout(vlayout);
     dataAnalyseDockWgt->setWidget(toolBoxContainer);
     const QIntValidator *imageSizeValidator = new QIntValidator(0, 10000, dataAnalyseDockWgt); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    QGridLayout *paintPosLayout0 = new QGridLayout();
-    QLabel *start_x_text = new QLabel("x0:");
-    start_x_edit0 = new QLineEdit();
-    // start_x_edit0->setMaximumWidth(55); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    start_x_edit0->setValidator(imageSizeValidator);
-    QLabel *start_y_text = new QLabel("y0:");
-    start_y_edit0 = new QLineEdit();
-    // start_y_edit0->setMaximumWidth(55); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    start_y_edit0->setValidator(imageSizeValidator);
-    paintPosLayout0->addWidget(start_x_text, 0, 0, 1, 1);
-    paintPosLayout0->addWidget(start_x_edit0, 0, 1, 1, 1);
-    paintPosLayout0->addWidget(start_y_text, 1, 0, 1, 1);
-    paintPosLayout0->addWidget(start_y_edit0, 1, 1, 1, 1);
-    QLabel *end_x_text = new QLabel("x1:");
-    end_x_edit0 = new QLineEdit();
-    // end_x_edit0->setMaximumWidth(55); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    end_x_edit0->setValidator(imageSizeValidator);
-    QLabel *end_y_text = new QLabel("y1:");
-    end_y_edit0 = new QLineEdit();
-    // end_y_edit0->setMaximumWidth(55); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    end_y_edit0->setValidator(imageSizeValidator);
-    paintPosLayout0->addWidget(end_x_text, 2, 0, 1, 1);
-    paintPosLayout0->addWidget(end_x_edit0, 2, 1, 1, 1);
-    paintPosLayout0->addWidget(end_y_text, 3, 0, 1, 1);
-    paintPosLayout0->addWidget(end_y_edit0, 3, 1, 1, 1);
-    paintOk0 = new QPushButton();
-    paintOk0->setIcon(QIcon(iconPath("check-lg")));
-    paintOk0->setIconSize(QSize(16, 16)); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    paintOk0->setToolTip(QCoreApplication::translate("mainWindow", "ok", nullptr));
-    paintPosLayout0->addWidget(paintOk0, 4, 0, 1, 2);
+    auto createRoiGrid = [imageSizeValidator](RoiEditGroup &group) -> QGridLayout * {
+        auto *layout = new QGridLayout();
+        group.startX = new QLineEdit();
+        group.startX->setValidator(imageSizeValidator);
+        group.startY = new QLineEdit();
+        group.startY->setValidator(imageSizeValidator);
+        group.endX = new QLineEdit();
+        group.endX->setValidator(imageSizeValidator);
+        group.endY = new QLineEdit();
+        group.endY->setValidator(imageSizeValidator);
+        layout->addWidget(new QLabel("x0:"), 0, 0, 1, 1);
+        layout->addWidget(group.startX, 0, 1, 1, 1);
+        layout->addWidget(new QLabel("y0:"), 1, 0, 1, 1);
+        layout->addWidget(group.startY, 1, 1, 1, 1);
+        layout->addWidget(new QLabel("x1:"), 2, 0, 1, 1);
+        layout->addWidget(group.endX, 2, 1, 1, 1);
+        layout->addWidget(new QLabel("y1:"), 3, 0, 1, 1);
+        layout->addWidget(group.endY, 3, 1, 1, 1);
+        group.applyBtn = new QPushButton();
+        group.applyBtn->setIcon(QIcon(iconPath("check-lg")));
+        group.applyBtn->setIconSize(QSize(16, 16)); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
+        group.applyBtn->setToolTip(QCoreApplication::translate("mainWindow", "ok", nullptr));
+        layout->addWidget(group.applyBtn, 4, 0, 1, 2);
+        return layout;
+    };
+
+    QGridLayout *paintPosLayout0 = createRoiGrid(roiEdits.at(0));
     QFrame *vline1 = new QFrame();
     vline1->setFrameShape(QFrame::VLine);
     vline1->setFrameShadow(QFrame::Plain);
@@ -354,37 +350,7 @@ void Ui::IIViewerUi::createDockWidget0(IIViewer *mainWindow)
     vline2->setLineWidth(1);
     vline2->setStyleSheet("color: #d9d9d9;");
 
-    QGridLayout *paintPosLayout1 = new QGridLayout();
-    QLabel *start_x_text1 = new QLabel("x0:");
-    start_x_edit1 = new QLineEdit();
-    // start_x_edit1->setMaximumWidth(55); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    start_x_edit1->setValidator(imageSizeValidator);
-    QLabel *start_y_text1 = new QLabel("y0:");
-    start_y_edit1 = new QLineEdit();
-    // start_y_edit1->setMaximumWidth(55); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    start_y_edit1->setValidator(imageSizeValidator);
-    paintPosLayout1->addWidget(start_x_text1, 0, 0, 1, 1);
-    paintPosLayout1->addWidget(start_x_edit1, 0, 1, 1, 1);
-    paintPosLayout1->addWidget(start_y_text1, 1, 0, 1, 1);
-    paintPosLayout1->addWidget(start_y_edit1, 1, 1, 1, 1);
-    QLabel *end_x_text1 = new QLabel("x1:");
-    end_x_edit1 = new QLineEdit();
-    // end_x_edit1->setMaximumWidth(55); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    end_x_edit1->setValidator(imageSizeValidator);
-    QLabel *end_y_text1 = new QLabel("y1:");
-    end_y_edit1 = new QLineEdit();
-    // end_y_edit1->setMaximumWidth(55); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    end_y_edit1->setValidator(imageSizeValidator);
-    paintPosLayout1->addWidget(end_x_text1, 2, 0, 1, 1);
-    paintPosLayout1->addWidget(end_x_edit1, 2, 1, 1, 1);
-    paintPosLayout1->addWidget(end_y_text1, 3, 0, 1, 1);
-    paintPosLayout1->addWidget(end_y_edit1, 3, 1, 1, 1);
-
-    paintOk1 = new QPushButton();
-    paintOk1->setIcon(QIcon(iconPath("check-lg")));
-    paintOk1->setIconSize(QSize(16, 16)); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    paintOk1->setToolTip(QCoreApplication::translate("mainWindow", "ok", nullptr));
-    paintPosLayout1->addWidget(paintOk1, 4, 0, 1, 2);
+    QGridLayout *paintPosLayout1 = createRoiGrid(roiEdits.at(1));
 
     QHBoxLayout *paintPosLayout = new QHBoxLayout();
     paintPosLayout->addLayout(paintPosLayout0);

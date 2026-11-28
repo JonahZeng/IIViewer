@@ -77,6 +77,16 @@ private:
     void resetEmptyContainerSize(int pane, bool requireVisible = false);
     void applyWorkAreaMode(bool doubleMode);
     void toggleDockWidget(QDockWidget *dock, bool checked);
+    void openFileDialog(int pane);
+    void openUrlDialog(int pane);
+    void setTheme(int themeIdx);
+    void syncRoiEdits(int srcPane, int dstPane) const;
+    void flushPaintPosEdit(int pane, QPointF startPt, QPointF endPt) const;
+    void handleInputPaintPos(int pane);
+    void plotContourf(int pane);
+    void syncZoom(int targetPane, int zoomIdx, bool isZoomIn);
+    void handleRightMouseBtnDrag(int pane, QPointF startPt, QPointF endPt);
+    void syncScrollBar(int srcPane, Qt::Orientation orientation, int value);
     void openGivenFileFromCmdArgv(QString& image);
     void addFileToHistory(const QString &filePath);
     void scrollToPixelPos(const QPoint& pixelPos);
@@ -85,48 +95,13 @@ protected:
     void showEvent(QShowEvent *event) override;
 
 public slots:
-    void onOpenFileAction();
-    void onOpenUrlAction();
-    void onCloseLeftFileAction();
-    void onCloseRightFileAction();
-    void onReloadFileAction();
     void setPenWidth(int width);
-    void setTheme();
     void onUseRoiAction(bool check);
     void onUseMoveAction(bool check);
-    void onSingleImgModeAction(bool check);
-    void onDoubleImgModeAction(bool check);
     void onSysOptionAction(bool check);
-    void toggleDataAnalyseDockWgt(bool checked);
-    void togglePlayListDockWgt(bool checked);
-    void syncRightPos() const;
-    void syncLeftPos() const;
-    void flushPaintPosEdit0(QPointF startPt, QPointF endPt) const;
-    void flushPaintPosEdit1(QPointF startPt, QPointF endPt) const;
-    void handleInputPaintPos0();
-    void handleInputPaintPos1();
-    void plotContourf();
     // void plotRgbHist();
     void selectPenPaintColor();
-    void zoomIn0(int zoomIdx);
-    void zoomIn1(int zoomIdx);
-    void zoomOut0(int zoomIdx);
-    void zoomOut1(int zoomIdx);
     void clearPaint();
-    void handleRightMouseBtnDrag0(QPointF startPt, QPointF endPt);
-    void handleRightMouseBtnDrag1(QPointF startPt, QPointF endPt);
-    void setScrollArea1Master()
-    {
-        masterScrollarea = ui.scrollArea[1];
-    }
-    void setScrollArea0Master()
-    {
-        masterScrollarea = ui.scrollArea[0];
-    }
-    void syncScrollArea1_horScBarVal(int);
-    void syncScrollArea1_verScBarVal(int);
-    void syncScrollArea0_horScBarVal(int);
-    void syncScrollArea0_verScBarVal(int);
     void updateExchangeBtn();
     void updateZoomLabelText();
     void refreshIcons();

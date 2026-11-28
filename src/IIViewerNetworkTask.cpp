@@ -93,8 +93,13 @@ bool IIViewer::isRemoteUrl(const QString &sulr)
     return sulr.startsWith("http://", Qt::CaseInsensitive) || sulr.startsWith("https://", Qt::CaseInsensitive);
 }
 
-void IIViewer::onOpenUrlAction()
+void IIViewer::openUrlDialog(int pane)
 {
+    if (pane != LEFT_IMG_WIDGET && pane != RIGHT_IMG_WIDGET)
+    {
+        return;
+    }
+
     bool ok = false;
     const QString text = QInputDialog::getText(this, tr("open image from url"),
         tr("Image URL:"), QLineEdit::Normal, QString(), &ok);
@@ -111,14 +116,7 @@ void IIViewer::onOpenUrlAction()
         return;
     }
 
-    if (sender() == static_cast<QObject *>(ui.openUrlRightAction))
-    {
-        loadNetworkImage(url, RIGHT_IMG_WIDGET);
-    }
-    else
-    {
-        loadNetworkImage(url, LEFT_IMG_WIDGET);
-    }
+    loadNetworkImage(url, pane);
 }
 
 void IIViewer::loadNetworkImage(const QUrl &url, int scrollArea)
