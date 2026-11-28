@@ -29,15 +29,7 @@ TiffReader::TiffReader(const std::string& path) {
     }
 }
 
-TiffReader::~TiffReader() {
-    try {
-        if (file_.is_open()) {
-            file_.close();
-        }
-    } catch (...) {
-        // Never allow exceptions to escape destructor
-    }
-}
+TiffReader::~TiffReader() = default;
 
 void TiffReader::read_at(uint64_t offset, void* buf, size_t len) {
     file_.seekg(static_cast<std::streamoff>(offset), std::ios::beg);

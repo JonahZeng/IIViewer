@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <type_traits>
 
 enum OpenedImageType : int8_t
 {
@@ -79,7 +80,16 @@ enum ByteOrderType : uint8_t
 };
 
 template <typename T, typename Lo, typename Hi>
-constexpr auto CLIP3(T val, Lo minVal, Hi maxVal)
+constexpr std::common_type_t<T, Lo, Hi> CLIP3(T val, Lo minVal, Hi maxVal)
 {
-    return val < minVal ? minVal : (val > maxVal ? maxVal : val);
+    using ResultT = std::common_type_t<T, Lo, Hi>;
+    if (val < minVal)
+    {
+        return static_cast<ResultT>(minVal);
+    }
+    if (val > maxVal)
+    {
+        return static_cast<ResultT>(maxVal);
+    }
+    return static_cast<ResultT>(val);
 }

@@ -315,6 +315,32 @@ bool handleGetMinMaxInfo(const MSG *msg, NativeResultType *result)
     *result = 0;
     return true;
 }
+bool handleCaptionButtonUp(const MSG *msg, NativeResultType *result)
+{
+    if (!isCaptionButtonHitTest(msg->wParam))
+    {
+        return false;
+    }
+    WPARAM sc = 0;
+    if (msg->wParam == HTMAXBUTTON)
+    {
+        sc = (IsZoomed(msg->hwnd) != FALSE) ? SC_RESTORE : SC_MAXIMIZE;
+    }
+    else if (msg->wParam == HTMINBUTTON)
+    {
+        sc = SC_MINIMIZE;
+    }
+    else if (msg->wParam == HTCLOSE)
+    {
+        sc = SC_CLOSE;
+    }
+    if (sc != 0)
+    {
+        SendMessage(msg->hwnd, WM_SYSCOMMAND, sc, 0);
+    }
+    *result = 0;
+    return true;
+}
 } // namespace
 
 void IIViewer::applyNativeWindowFlags()
@@ -393,26 +419,8 @@ bool IIViewer::nativeEvent(const QByteArray &eventType, void *message, qintptr *
         }
         break;
     case WM_NCLBUTTONUP:
-        if (isCaptionButtonHitTest(msg->wParam))
+        if (handleCaptionButtonUp(msg, result))
         {
-            WPARAM sc = 0;
-            if (msg->wParam == HTMAXBUTTON)
-            {
-                sc = (IsZoomed(msg->hwnd) != FALSE) ? SC_RESTORE : SC_MAXIMIZE;
-            }
-            else if (msg->wParam == HTMINBUTTON)
-            {
-                sc = SC_MINIMIZE;
-            }
-            else if (msg->wParam == HTCLOSE)
-            {
-                sc = SC_CLOSE;
-            }
-            if (sc != 0)
-            {
-                SendMessage(msg->hwnd, WM_SYSCOMMAND, sc, 0);
-            }
-            *result = 0;
             return true;
         }
         break;

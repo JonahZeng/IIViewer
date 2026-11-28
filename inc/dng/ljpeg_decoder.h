@@ -59,9 +59,33 @@ private:
         void fill();
     };
 
+    struct FrameInfo {
+        int precision = 0;
+        int width = 0;
+        int height = 0;
+        int num_components = 0;
+        int component_ids[4] = {0, 0, 0, 0};
+    };
+
+    struct ScanInfo {
+        int comp_huff_table[4] = {0, 0, 0, 0};
+        int predictor = 1;
+        int point_transform = 0;
+    };
+
     static void build_huffman_lookup(const uint8_t* bits,
                                      const uint8_t* huffval, int nvals,
                                      HuffmanLookup& lookup);
+    static void parse_sof3(const uint8_t* data, size_t payload_start, size_t payload_end,
+                           size_t size, FrameInfo& frame);
+    static void parse_dht(const uint8_t* data, size_t payload_start, size_t payload_end,
+                          size_t size, HuffmanLookup (&huff_tables)[4]);
+    static ScanInfo parse_sos(const uint8_t* data, size_t payload_start, size_t payload_end,
+                              size_t size, const FrameInfo& frame);
+    static int decode_diff(BitReader& br, const HuffmanLookup& hl);
+    static Result decode_scan(const uint8_t* data, size_t size, size_t entropy_start,
+                              const FrameInfo& frame, const ScanInfo& scan,
+                              const HuffmanLookup (&huff_tables)[4]);
 };
 
 } // namespace dng

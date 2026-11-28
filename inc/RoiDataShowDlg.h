@@ -9,7 +9,7 @@ class RoiDataShowDlg final : public QDialog
 public:
     RoiDataShowDlg() = delete;
     explicit RoiDataShowDlg(QWidget *parent);
-    void setRoiExportText(const QString &text);
+    void setRoiExportText(const QString &info);
 
 private:
     void initUI();
