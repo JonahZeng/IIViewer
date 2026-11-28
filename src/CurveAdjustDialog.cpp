@@ -177,7 +177,7 @@ void CurveAdjustDialog::updateCurveFromChart()
 {
     for (int i = 0; i < 9; i++)
     {
-        m_rgbCurve[i].setY(m_chart->m_currentSpSeries->at(i).y());
+        m_rgbCurve[i].setY(static_cast<int>(m_chart->m_currentSpSeries->at(i).y()));
     }
 }
 
@@ -259,7 +259,7 @@ void applyYuvCurve(const T *srcImg, QImage *dispImage, YuvType yuvType, const st
     const int imgW = dispImage->width();
     const int imgH = dispImage->height();
     const size_t planeSize = static_cast<size_t>(imgH) * imgW;
-    const int entirpixperline = dispImage->bytesPerLine() / 3;
+    const int entirpixperline = static_cast<int>(dispImage->bytesPerLine() / 3);
     unsigned char *bufferShow = dispImage->bits();
 
     std::unique_ptr<uint8_t[]> yuvBuf8b;
@@ -343,7 +343,9 @@ void CurveAdjustDialog::applyCurveToImage()
             for (int x = 0; x < img_w; x++)
             {
                 const QRgb rgb = src_img->pixel(x, y);
-                m_dispImage->setPixel(x, y, qRgb(srcToDispLut[qRed(rgb)], srcToDispLut[qGreen(rgb)], srcToDispLut[qBlue(rgb)]));
+                m_dispImage->setPixel(x, y, qRgb(static_cast<int>(srcToDispLut[qRed(rgb)]),
+                                                 static_cast<int>(srcToDispLut[qGreen(rgb)]),
+                                                 static_cast<int>(srcToDispLut[qBlue(rgb)])));
             }
         }
     }
@@ -440,11 +442,11 @@ void CurveAdjustDialog::calculateSplineLutFromCurve()
     // std::sort(points.begin(), points.end(), 
     //           [](const QPointF& a, const QPointF& b) { return a.x() < b.x(); });
 
-    const int n = points.size();
+    const int n = static_cast<int>(points.size());
     if (n < 2)
     {
         // Not enough points for spline, use linear mapping
-        uint32_t step = (1 << m_srcImgBits) / 256;
+        const uint32_t step = (1U << m_srcImgBits) / 256U;
         for (int i = 0; i < 256; i++)
         {
             srcToDispLut[i] = i * step;
@@ -511,11 +513,11 @@ void CurveAdjustDialog::calculateSplineLutFromCurve()
     }
 
     // Populate srcToDispLut using spline interpolation
-    uint32_t max_input = (1 << m_srcImgBits) - 1;
+    const uint32_t max_input = (1U << m_srcImgBits) - 1U;
     
     for (int i = 0; i < 257; i++)
     {
-        double x = i < 256 ? static_cast<double>(i) * (max_input + 1) / 256.0 : max_input;
+        const double x = i < 256 ? static_cast<double>(i) * (max_input + 1) / 256.0 : max_input;
         
         // Find the segment that contains x
         int segment = 0;
@@ -539,7 +541,7 @@ void CurveAdjustDialog::calculateSplineLutFromCurve()
         }
         
         // Evaluate cubic spline: S(x) = a + b*(x-x_i) + c*(x-x_i)^2 + d*(x-x_i)^3
-        double dx = x - points[segment].x();
+        const double dx = x - points[segment].x();
         double y = points[segment].y() + 
                    b[segment] * dx + 
                    c[segment] * dx * dx + 

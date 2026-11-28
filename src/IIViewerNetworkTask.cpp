@@ -15,7 +15,7 @@
 
 namespace
 {
-constexpr qint64 SECONDS_PER_DAY = 24 * 60 * 60;
+constexpr qint64 SECONDS_PER_DAY = qint64(24) * 60 * 60;
 constexpr qint64 UPDATE_CHECK_INTERVAL_DAYS = 7; // 自动检查更新的间隔（天）
 }
 

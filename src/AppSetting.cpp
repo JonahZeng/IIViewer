@@ -5,33 +5,10 @@
 #include <QJsonDocument>
 #include <QStyleFactory>
 
-AppSettings::AppSettings() : yuvType(YuvType::YUV444_INTERLEAVE),
-    yuv_bitDepth(8), // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    yuv_width(0),
-    yuv_height(0),
-    rgb_bitDepth(8), // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    rgb_width(0),
-    rgb_height(0),
-    rawByType(BayerPatternType::RGGB),
-    raw_bitDepth(8), // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    raw_width(0),
-    raw_height(0),
-    rawByteOrder(ByteOrderType::RAW_LITTLE_ENDIAN),
-    raw_compact(false),
-    uv_value_disp_mode(0), // 0:0=gray 1: half-max=gray 
-    pix_val_bg_index(IIVOptionDialog::PaintPixValBgColor::RED),
-    pix_val_cus_bg_color(QColor(0, 0, 0)),
-    uiFontFamily(QString()),
-    uiFontPointSize(0),
-    workAreaDoubleImgMode(false),
-    windowMaximized(false),
-    dataAnalyseDockVisible(false),
-    playListDockVisible(false)
+AppSettings::AppSettings()
+    : workPath(QDir::homePath()),
+      theme(QStyleFactory::keys().first())
 {
-    workPath = QDir::homePath();
-    theme = QStyleFactory::keys().first();
-    colorScheme = IIVOptionDialog::ColorScheme::LIGHT;
-    windowGeometry = QRect(0, 0, 800, 600);  // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
 }
 
 bool AppSettings::loadSettingsFromFile()

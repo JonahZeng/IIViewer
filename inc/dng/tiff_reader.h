@@ -10,7 +10,7 @@
 namespace dng {
 
 // TIFF data types (TIFF6 spec, p. 19)
-enum class TiffType : uint16_t {
+enum class TiffType : uint8_t {
     BYTE      = 1,   // 8-bit unsigned
     ASCII     = 2,   // 8-bit with null terminator
     SHORT     = 3,   // 16-bit unsigned
@@ -45,21 +45,21 @@ inline uint32_t tiff_type_size(TiffType t) {
 
 // A single TIFF IFD entry (12 bytes on disk, parsed into this struct)
 struct TiffTag {
-    uint16_t tag_id;
-    TiffType type;
-    uint32_t count;
+    uint16_t tag_id = 0;
+    TiffType type = TiffType::BYTE;
+    uint32_t count = 0;
     // Value or offset. If total bytes <= 4, value is stored inline
     // in these 4 bytes. Otherwise it's a file offset to the data.
-    uint32_t value_or_offset;
+    uint32_t value_or_offset = 0;
     // Byte offset of this tag's 12-byte entry in the file (for debugging)
-    uint64_t entry_offset;
+    uint64_t entry_offset = 0;
 };
 
 // One IFD (Image File Directory)
 struct IFD {
-    uint64_t offset;
+    uint64_t offset = 0;
     std::vector<TiffTag> tags;
-    uint64_t next_ifd_offset;
+    uint64_t next_ifd_offset = 0;
 };
 
 // Lightweight reader for TIFF/DNG container structure.
@@ -70,11 +70,13 @@ public:
     explicit TiffReader(const std::string& path);
     ~TiffReader();
 
-    // Non-copyable, owns the file handle
+    // Non-copyable, non-movable, owns the file handle
     TiffReader(const TiffReader&) = delete;
     TiffReader& operator=(const TiffReader&) = delete;
+    TiffReader(TiffReader&&) = delete;
+    TiffReader& operator=(TiffReader&&) = delete;
 
-    bool is_little_endian() const { return little_endian_; }
+    [[nodiscard]] bool is_little_endian() const { return little_endian_; }
 
     // Read raw bytes from file at given offset
     void read_at(uint64_t offset, void* buf, size_t len);
@@ -91,7 +93,7 @@ public:
 
     // --- Tag value accessors ---
     // Returns pointer to tag or nullptr if not found
-    const TiffTag* find_tag(const IFD& ifd, uint16_t tag_id) const;
+    [[nodiscard]] static const TiffTag* find_tag(const IFD& ifd, uint16_t tag_id);
 
     // Typed value extraction. For inline values (<=4 bytes), reads from
     // value_or_offset field. For larger values, seeks to the offset.
@@ -123,7 +125,7 @@ public:
 
 private:
     std::ifstream file_;
-    bool little_endian_;
+    bool little_endian_ = true;
 
     template<typename T>
     T read_scalar(uint64_t offset);
@@ -132,7 +134,7 @@ private:
     T byte_swap(T val);
 
     // Compute the effective data offset for a tag
-    uint64_t tag_data_offset(const TiffTag& tag) const;
+    [[nodiscard]] static uint64_t tag_data_offset(const TiffTag& tag);
 };
 
 } // namespace dng

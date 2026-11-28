@@ -48,28 +48,6 @@ QPushButton *createIconButton(const QString &iconName, const QString &tooltip,
 }
 } // namespace
 
-Ui::IIViewerUi::IIViewerUi()
-    : titleBar(nullptr), toolBar(nullptr), openFileLeftAction(nullptr), openFileRightAction(nullptr),
-      openUrlLeftAction(nullptr), openUrlRightAction(nullptr),
-      reloadFileLeftAction(nullptr), reloadFileRightAction(nullptr),
-      exitAction(nullptr),
-      closeLeftAction(nullptr), closeRightAction(nullptr), dataAnalyseAction(nullptr), playListAction(nullptr),
-      workAreaSingleModeAction(nullptr), workAreaDoubleModeAction(nullptr),
-      aboutThisAction(nullptr), checkUpdateAction(nullptr), onlineHelpAction(nullptr),
-      useRoiToolAction(nullptr), useMoveToolAction(nullptr),
-      sysOptionAction(nullptr), penColorSetBtn(nullptr), penColorSetAction(nullptr),
-      penWidthSbox(nullptr), penWidthAction(nullptr),
-      mainWidget(nullptr),
-      scrollArea{nullptr, nullptr}, scrollAreaCenterFrame(nullptr),
-      imageLabelContianer{nullptr, nullptr}, imageLabel{nullptr, nullptr},
-      zoomRatioLabel(nullptr), exchangeAreaPreviewBtn(nullptr),
-      imageInfoBtn(nullptr), imageDiffInfoBtn(nullptr),
-      dataAnalyseDockWgt(nullptr), playListDockWgt(nullptr),
-      syncRight(nullptr), syncLeft(nullptr), clearPaintBtn(nullptr),
-      fileHistoryTable(nullptr)
-{
-}
-
 void Ui::IIViewerUi::setupUi(IIViewer *mainWindow)
 {
     if (mainWindow->objectName().isEmpty())
@@ -265,8 +243,8 @@ void Ui::IIViewerUi::createDockWidget0(IIViewer *mainWindow)
     toolBoxContainer->setLayout(vlayout);
     dataAnalyseDockWgt->setWidget(toolBoxContainer);
 
-    const auto *imageSizeValidator = new QIntValidator(0, 10000, dataAnalyseDockWgt); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    auto createRoiGrid = [imageSizeValidator](RoiEditGroup &group) -> QGridLayout * {
+    imageSizeValidator = new QIntValidator(0, 10000, dataAnalyseDockWgt); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
+    auto createRoiGrid = [validator = imageSizeValidator](RoiEditGroup &group) -> QGridLayout * {
         auto *layout = new QGridLayout();
         const std::array<std::pair<const char *, QLineEdit **>, 4> fields = {{
             {"x0:", &group.startX},
@@ -277,7 +255,7 @@ void Ui::IIViewerUi::createDockWidget0(IIViewer *mainWindow)
         for (int row = 0; row < static_cast<int>(fields.size()); ++row)
         {
             auto *edit = new QLineEdit();
-            edit->setValidator(imageSizeValidator);
+            edit->setValidator(validator);
             *fields[row].second = edit;
             layout->addWidget(new QLabel(fields[row].first), row, 0, 1, 1);
             layout->addWidget(edit, row, 1, 1, 1);

@@ -3,6 +3,7 @@
 #include "IconResource.h"
 #include "ImgDiffReportDlg.h"
 #include <QMessageBox>
+#include <algorithm>
 #include <cstdint>
 
 namespace
@@ -22,21 +23,18 @@ struct DiffStats
 
     explicit DiffStats(quint32 initMin) : minDiff(initMin) {}
 
-    inline void update(quint32 diff, int x, int y)
+    void update(quint32 diff, int x, int y)
     {
         if (diff > maxDiff)
         {
             maxDiff = diff;
             maxPos = QPoint(x, y);
         }
-        if (diff < minDiff)
-        {
-            minDiff = diff;
-        }
+        minDiff = std::min(minDiff, diff);
         sum += diff;
     }
 
-    QString format(const QString &prefix, qint64 count) const
+    [[nodiscard]] QString format(const QString &prefix, qint64 count) const
     {
         return QString("%1max diff:%2 @ [%5, %6], min diff:%3, mean diff:%4\n")
             .arg(prefix)
@@ -140,11 +138,11 @@ DiffStats compareSingleChannelTyped(const T *left, const T *right, int width, in
 
 template <typename T>
 DiffStats compareStridedChannelTyped(const T *left, const T *right,
-                                     int rows, int rowStride, int colStart, int colEnd, int colStep,
+                                     int height, int rowStride, int colStart, int colEnd, int colStep,
                                      int xDiv, int yScale, quint32 maxVal)
 {
     DiffStats stats(maxVal);
-    for (int y = 0; y < rows; y++)
+    for (int y = 0; y < height; y++)
     {
         const size_t rowBase = static_cast<size_t>(y) * rowStride;
         for (int x = colStart; x < colEnd; x += colStep)
@@ -212,18 +210,18 @@ ImgDiffResult compareInterleavedRgbImage(const unsigned char *left, const unsign
     return compareInterleavedRgbTyped(reinterpret_cast<const quint16 *>(left), reinterpret_cast<const quint16 *>(right), imgSize, maxVal);
 }
 
-QPoint pickMaxDiffPos(const DiffStats &yStats, const DiffStats &c1Stats, const DiffStats &c2Stats)
+QPoint pickMaxDiffPos(const DiffStats &firstStats, const DiffStats &secondStats, const DiffStats &thirdStats)
 {
-    quint32 maxDiff = yStats.maxDiff;
-    QPoint maxPos = yStats.maxPos;
-    if (c1Stats.maxDiff > maxDiff)
+    quint32 maxDiff = firstStats.maxDiff;
+    QPoint maxPos = firstStats.maxPos;
+    if (secondStats.maxDiff > maxDiff)
     {
-        maxDiff = c1Stats.maxDiff;
-        maxPos = c1Stats.maxPos;
+        maxDiff = secondStats.maxDiff;
+        maxPos = secondStats.maxPos;
     }
-    if (c2Stats.maxDiff > maxDiff)
+    if (thirdStats.maxDiff > maxDiff)
     {
-        maxPos = c2Stats.maxPos;
+        maxPos = thirdStats.maxPos;
     }
     return maxPos;
 }
@@ -471,8 +469,8 @@ void IIViewer::scrollToPixelPos(const QPoint &pixelPos)
     ui.zoomRatioLabel->setText(ui.imageLabel[0]->zoomListLabel[targetZoomIdx]);
 
     const float scaleRatio = ui.imageLabel[0]->zoomList[ui.imageLabel[0]->zoomIdx];
-    const int targetX = static_cast<int>(pixelPos.x() * scaleRatio);
-    const int targetY = static_cast<int>(pixelPos.y() * scaleRatio);
+    const int targetX = static_cast<int>(static_cast<float>(pixelPos.x()) * scaleRatio);
+    const int targetY = static_cast<int>(static_cast<float>(pixelPos.y()) * scaleRatio);
 
     for (int idx = 0; idx < 2; ++idx)
     {

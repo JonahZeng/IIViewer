@@ -51,7 +51,7 @@ unsigned int readSample(const unsigned char *ptr, int bitDepth, size_t idx, bool
         {
             return val;
         }
-        return static_cast<unsigned int>(((val & 0x00ffU) << 8) | ((val & 0xff00U) >> 8));
+        return ((val & 0x00ffU) << 8) | ((val & 0xff00U) >> 8);
     }
     if (bitDepth <= 32)
     {
@@ -70,7 +70,7 @@ template <typename CellFormatter>
 void appendMatrix2D(QString &out,
                     int rowStart, int rowEnd, int rowStep,
                     int colStart, int colEnd, int colStep,
-                    CellFormatter &&formatCell)
+                    const CellFormatter &formatCell)
 {
     out.append('[');
     for (int row = rowStart; row < rowEnd; row += rowStep)
@@ -131,21 +131,21 @@ void appendChannelStats(QString &out, const char *label, const std::vector<unsig
 
 int alignEven(int v)
 {
-    return (v & 0x1) ? (v + 1) : v;
+    return ((v & 0x1) != 0) ? (v + 1) : v;
 }
 
 int alignOdd(int v)
 {
-    return (v & 0x1) ? v : (v + 1);
+    return ((v & 0x1) != 0) ? v : (v + 1);
 }
 } // namespace
 
 QString ImageWidget::generateRoiDataStr()
 {
-    const int roi_left = qBound(0, static_cast<int>(qMin(ptCodInfo.originPaintCoordinates[0].x(), ptCodInfo.originPaintCoordinates[1].x()) / ptCodInfo.originScaleRatio), pixMap->width());
-    const int roi_right = qBound(0, static_cast<int>(qMax(ptCodInfo.originPaintCoordinates[0].x(), ptCodInfo.originPaintCoordinates[1].x()) / ptCodInfo.originScaleRatio), pixMap->width());
-    const int roi_top = qBound(0, static_cast<int>(qMin(ptCodInfo.originPaintCoordinates[0].y(), ptCodInfo.originPaintCoordinates[1].y()) / ptCodInfo.originScaleRatio), pixMap->height());
-    const int roi_bottom = qBound(0, static_cast<int>(qMax(ptCodInfo.originPaintCoordinates[0].y(), ptCodInfo.originPaintCoordinates[1].y()) / ptCodInfo.originScaleRatio), pixMap->height());
+    const int roi_left = qBound(0, static_cast<int>(static_cast<float>(qMin(ptCodInfo.originPaintCoordinates[0].x(), ptCodInfo.originPaintCoordinates[1].x())) / ptCodInfo.originScaleRatio), pixMap->width());
+    const int roi_right = qBound(0, static_cast<int>(static_cast<float>(qMax(ptCodInfo.originPaintCoordinates[0].x(), ptCodInfo.originPaintCoordinates[1].x())) / ptCodInfo.originScaleRatio), pixMap->width());
+    const int roi_top = qBound(0, static_cast<int>(static_cast<float>(qMin(ptCodInfo.originPaintCoordinates[0].y(), ptCodInfo.originPaintCoordinates[1].y())) / ptCodInfo.originScaleRatio), pixMap->height());
+    const int roi_bottom = qBound(0, static_cast<int>(static_cast<float>(qMax(ptCodInfo.originPaintCoordinates[0].y(), ptCodInfo.originPaintCoordinates[1].y())) / ptCodInfo.originScaleRatio), pixMap->height());
 
     const int pixCnt = (roi_right - roi_left) * (roi_bottom - roi_top);
     if (pixCnt > 4096) // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)

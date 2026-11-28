@@ -17,10 +17,10 @@
 struct PaintCoordinateInfo {
     std::array<QPoint, 2> paintCoordinates;       // 记录鼠标绘制矩后的坐标，跟随倍率变换
     std::array<QPoint, 2> originPaintCoordinates; // 记录鼠标绘制矩形时的原始坐标
-    float originScaleRatio;                       // 记录鼠标绘制矩形时的原始倍率
+    float originScaleRatio = 1.0F;                // 记录鼠标绘制矩形时的原始倍率
 };
 
-#define ZOOM_LIST_LENGTH 13
+constexpr int ZOOM_LIST_LENGTH = 13;
 constexpr int IMG_PREVIEW_ADJ_CURVE_DOTS = 9;
 
 class ImageWidget final : public QWidget
@@ -29,7 +29,11 @@ class ImageWidget final : public QWidget
 public:
     ImageWidget() = delete;
     ImageWidget(QColor color, int penWidth, QScrollArea *parentScroll, QWidget *parent = nullptr);
-    ~ImageWidget();
+    ~ImageWidget() override;
+    ImageWidget(const ImageWidget &) = delete;
+    ImageWidget &operator=(const ImageWidget &) = delete;
+    ImageWidget(ImageWidget &&) = delete;
+    ImageWidget &operator=(ImageWidget &&) = delete;
     void paintEvent(QPaintEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
@@ -106,8 +110,8 @@ private:
     void paintInterleavedRgbPixVal(const QPoint &viewTopLeftPix, QPainter &painter, int viewPixWidth, int viewPixHeight, const QPoint &paintPixValTopLeft,
                                    const unsigned char *dataPtr, int bitDepth);
     void paintYuvPixVal(const QPoint &viewTopLeftPix, QPainter &painter, int viewPixWidth, int viewPixHeight, const QPoint &paintPixValTopLeft);
-    void setPainterColorShape(QPainter &painter);
-    BayerPixelType getPixType(int y, int x, BayerPatternType by);
+    void setPainterColorShape(QPainter &painter) const;
+    static BayerPixelType getPixType(int y, int x, BayerPatternType by);
     void updateRoiCorner(int cornerIdx, const QPoint &pos, bool ceilSnap);
     void rescaleRoiCoordinates(float scaleRatio);
     void applyZoomIdx(int newZoomIdx);
@@ -115,7 +119,7 @@ private:
     void loadHeicFile();
     void loadRawBuffer(BayerPatternType by, ByteOrderType order, int bitDepth, int pixSize, int width, int height, unsigned char *ownedBuffer);
     void finishLoad();
-    ImageBufferSnapshot captureBufferState() const;
+    [[nodiscard]] ImageBufferSnapshot captureBufferState() const;
     void applyBufferState(const ImageBufferSnapshot &state);
     QString generateRoiDataStr();
     void showRoiDataToText();

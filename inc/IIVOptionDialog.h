@@ -1,9 +1,10 @@
 #pragma once
 
 #include "ui_IIVOptionDialog.h"
-#include <QDialog>
 #include <QColor>
+#include <QDialog>
 #include <QFont>
+#include <cstdint>
 
 class QLabel;
 class QFontComboBox;
@@ -15,7 +16,7 @@ class IIVOptionDialog final : public QDialog
     Q_OBJECT
 
 public:
-    enum PaintPixValBgColor {
+    enum PaintPixValBgColor : uint8_t {
         NONE = 0,
         WHITE = 1,
         GRAY = 2,
@@ -29,14 +30,13 @@ public:
         CUSTOM = 10
     };
 
-    enum ColorScheme {
+    enum ColorScheme : uint8_t {
         LIGHT = 0,
         DARK = 1
     };
-public:
+
     IIVOptionDialog() = delete;
     explicit IIVOptionDialog(QWidget *parent);
-    ~IIVOptionDialog() = default;
 
     void set_uv_disp_mode(int mode)
     {
@@ -73,11 +73,6 @@ public:
 
     QString ui_font_family;
     int ui_font_point_size = -1;
-
-public slots:
-    void change_pix_val_bg_color(int idx);
-
-public:
     Ui::IIVOptionDialog ui;
 
 private:
@@ -87,4 +82,7 @@ private:
     QFontComboBox *uiFontComboBox = nullptr;
     QSpinBox *uiFontSizeSpinBox = nullptr;
     QWidget *uiFontFieldWidget = nullptr;
+
+public slots:
+    void change_pix_val_bg_color(int idx);
 };

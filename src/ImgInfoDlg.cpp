@@ -119,7 +119,7 @@ QString yuvFormatName(YuvType format)
 }
 }
 
-ImgInfoDlg::ImgInfoDlg(QWidget *parent) : QDialog(parent)
+ImgInfoDlg::ImgInfoDlg(QWidget *parent) : QDialog(parent), leftCard{}, rightCard{}
 {
     QHBoxLayout *layout = new QHBoxLayout(this);
     layout->setContentsMargins(16, 16, 16, 16);

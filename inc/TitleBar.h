@@ -14,18 +14,17 @@ class TitleBar final : public QWidget
 {
 public:
     explicit TitleBar(QWidget *parent = nullptr);
-    ~TitleBar() override = default;
 
     void setMenuBar(QMenuBar *menuBar);
-    QMenuBar *menuBar() const;
+    [[nodiscard]] QMenuBar *menuBar() const;
     void setWindowIconPixmap(const QIcon &icon);
     void updateMaximizeButton(bool maximized);
     void updateScale(qreal scaleFactor);
     void refreshThemeStyles();
 
-    QPushButton *getMinimizeButton() const { return minimizeButton; }
-    QPushButton *getMaximizeButton() const { return maximizeButton; }
-    QPushButton *getCloseButton() const { return closeButton; }
+    [[nodiscard]] QPushButton *getMinimizeButton() const { return minimizeButton; }
+    [[nodiscard]] QPushButton *getMaximizeButton() const { return maximizeButton; }
+    [[nodiscard]] QPushButton *getCloseButton() const { return closeButton; }
 
 protected:
     void changeEvent(QEvent *event) override;
@@ -38,10 +37,10 @@ private:
     void refreshMenuBarStyles();
 
     QLabel *iconLabel;
-    QMenuBar *menuBarWidget;
+    QMenuBar *menuBarWidget = nullptr;
     QPushButton *minimizeButton;
     QPushButton *maximizeButton;
     QPushButton *closeButton;
-    qreal scale;
+    qreal scale = 1.0;
     bool refreshingStyles = false;
 };

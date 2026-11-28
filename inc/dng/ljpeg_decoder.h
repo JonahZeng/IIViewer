@@ -33,8 +33,8 @@ private:
     // For each possible 16-bit peek value, stores the decoded symbol
     // and the code length (number of bits to consume).
     struct HuffmanLookup {
-        uint8_t symbol[65536];
-        uint8_t length[65536];  // 0 = invalid
+        uint8_t symbol[65536]{};
+        uint8_t length[65536]{};  // 0 = invalid
         bool valid = false;
     };
 
@@ -46,16 +46,16 @@ private:
         int get_bits(int n);
         int peek_bits(int n);
         void consume(int n);
-        bool marker_found() const { return marker_found_; }
+        [[nodiscard]] bool marker_found() const { return marker_found_; }
         void clear_marker() { marker_found_ = false; }
-        int bits() const { return bits_in_buf_; }
+        [[nodiscard]] int bits() const { return bits_in_buf_; }
     private:
         const uint8_t* data_;
         size_t size_;
-        size_t pos_;
-        uint64_t buf_;
-        int bits_in_buf_;
-        bool marker_found_;
+        size_t pos_ = 0;
+        uint64_t buf_ = 0;
+        int bits_in_buf_ = 0;
+        bool marker_found_ = false;
         void fill();
     };
 

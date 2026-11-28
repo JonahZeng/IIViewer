@@ -225,10 +225,9 @@ void fill16BitLinearPreview(uint16_t *src, unsigned char *dst, unsigned char *ds
         unsigned char *bakRow = HasBak ? (dstBak + i * dstStride) : nullptr;
         for (qint64 j = 0; j < rowSamples; ++j)
         {
-            uint16_t sample = srcRow[j];
+            const uint16_t sample = SwapInPlace ? swap16(srcRow[j]) : srcRow[j];
             if constexpr (SwapInPlace)
             {
-                sample = swap16(sample);
                 srcRow[j] = sample;
             }
             const auto out = static_cast<unsigned char>(sample >> shift);
@@ -246,7 +245,7 @@ void fillPreviewFromLinearBuffer(unsigned char *buffer, int pixSize, int bitDept
                                  bool swapBigEndianInPlace, QImage *dstImg, QImage *dstBakImg)
 {
     const qint64 rowSamples = static_cast<qint64>(width) * channels;
-    const int dstStride = dstImg->bytesPerLine();
+    const int dstStride = static_cast<int>(dstImg->bytesPerLine());
     unsigned char *dst = dstImg->bits();
     unsigned char *dstBak = (dstBakImg != nullptr) ? dstBakImg->bits() : nullptr;
 
@@ -409,6 +408,36 @@ qint64 yuvBufferByteSize(YuvType tp, int pixSize, int width, int height)
         return 0;
     }
 }
+template <typename PredFn, typename IndexFn>
+void drawYuvChannel(QPainter &painter, const unsigned char *yuvDataPtr, int yuvDataBit,
+                    int yuvWidth, int yuvHeight, int xStart, int yStart,
+                    int viewPixWidth, int viewPixHeight, const QPoint &paintPixValTopLeft,
+                    const QColor &color, int yOffsetInCell, int rectH, int alignFlags,
+                    const char *prefix, int valOffset,
+                    const PredFn &predicate, const IndexFn &indexOf)
+{
+    painter.setPen(color);
+    for (int h = 0; h < viewPixHeight; ++h)
+    {
+        const int py = yStart + h;
+        if (py >= yuvHeight)
+        {
+            continue;
+        }
+        const qreal rectY = paintPixValTopLeft.y() + h * 96 + 16 + yOffsetInCell;
+        for (int w = 0; w < viewPixWidth; ++w)
+        {
+            const int px = xStart + w;
+            if (px >= yuvWidth || !predicate(py, px))
+            {
+                continue;
+            }
+            const unsigned int sample = readSample(yuvDataPtr, yuvDataBit, indexOf(py, px));
+            const QRectF pixValRect(paintPixValTopLeft.x() + w * 96 + 16, rectY, 64, rectH);
+            painter.drawText(pixValRect, alignFlags, QString::asprintf("%s%d", prefix, static_cast<int>(sample) - valOffset));
+        }
+    }
+}
 } // namespace
 
 ImageWidget::ImageWidget(QColor color, int penWidth, QScrollArea *parentScroll, QWidget *parent)
@@ -422,10 +451,8 @@ ImageWidget::ImageWidget(QColor color, int penWidth, QScrollArea *parentScroll, 
       paintBegin(false), paintEnd(false),
       doDragImg(false), imgDragStartPos(0, 0), imgDragEndPos(0, 0),
       pixMap(nullptr),
-      zoomIdx(2), zoomList{0.25f, 0.5f, 1.0f, 2.0f, 4.0f, 8.0f, 12.0f, 16.0f, 24.0f, 32.0f, 48.0f, 64.0f, 96.0f},
+      zoomIdx(2), zoomList{0.25F, 0.5F, 1.0F, 2.0F, 4.0F, 8.0F, 12.0F, 16.0F, 24.0F, 32.0F, 48.0F, 64.0F, 96.0F},
       zoomListLabel{"1/4", "1/2", "1x", "2x", "4x", "8x", "12x", "16x", "24x", "32x", "48x", "64x", "96x"},
-      zoomTextRect(),
-      pixValPaintRect(),
       rawDataPtr(nullptr), rawDataBit(0),
       pnmDataPtr(nullptr), pnmDataBit(0), pgmDataPtr(nullptr), pgmDataBit(0),
       yuvDataPtr(nullptr), yuvDataBit(0),
@@ -471,7 +498,7 @@ BayerPixelType ImageWidget::getPixType(int y, int x, BayerPatternType by)
     return BayerPixelType::PIX_UNKNOW;
 }
 
-void ImageWidget::setPainterColorShape(QPainter &painter)
+void ImageWidget::setPainterColorShape(QPainter &painter) const
 {
     QColor bgColor;
     if (resolvePixValBgColor(*appSettings, bgColor))
@@ -672,30 +699,11 @@ void ImageWidget::paintYuvPixVal(const QPoint &viewTopLeftPix, QPainter &painter
     const QColor colorU(0, 50, 255);
     const QColor colorV(255, 50, 0);
 
-    auto drawChannel = [&](const QColor &color, int yOffsetInCell, int rectH, int alignFlags,
-                           const char *prefix, int valOffset,
-                           auto &&predicate, auto &&indexOf) {
-        painter.setPen(color);
-        for (int h = 0; h < viewPixHeight; ++h)
-        {
-            const int py = yStart + h;
-            if (py >= yuvHeight)
-            {
-                continue;
-            }
-            const qreal rectY = paintPixValTopLeft.y() + h * 96 + 16 + yOffsetInCell;
-            for (int w = 0; w < viewPixWidth; ++w)
-            {
-                const int px = xStart + w;
-                if (px >= yuvWidth || !predicate(py, px))
-                {
-                    continue;
-                }
-                const unsigned int sample = readSample(yuvDataPtr, yuvDataBit, indexOf(py, px));
-                const QRectF pixValRect(paintPixValTopLeft.x() + w * 96 + 16, rectY, 64, rectH);
-                painter.drawText(pixValRect, alignFlags, QString::asprintf("%s%d", prefix, static_cast<int>(sample) - valOffset));
-            }
-        }
+    auto drawCh = [&](const QColor &color, int yOffInCell, int rectH, int flags,
+                      const char *prefix, int valOff, const auto &pred, const auto &idxFn) {
+        drawYuvChannel(painter, yuvDataPtr, yuvDataBit, yuvWidth, yuvHeight, xStart, yStart,
+                       viewPixWidth, viewPixHeight, paintPixValTopLeft,
+                       color, yOffInCell, rectH, flags, prefix, valOff, pred, idxFn);
     };
 
     const auto always = [](int, int) { return true; };
@@ -706,31 +714,31 @@ void ImageWidget::paintYuvPixVal(const QPoint &viewTopLeftPix, QPainter &painter
     if (yuvType == YuvType::YUV444_INTERLEAVE)
     {
         constexpr int flags = Qt::AlignCenter | Qt::TextWordWrap;
-        drawChannel(colorY, 0, 21, flags, "Y:", 0, always,
+        drawCh(colorY, 0, 21, flags, "Y:", 0, always,
             [yuvWidth](int py, int px) -> size_t { return (static_cast<size_t>(py) * yuvWidth + px) * 3 + 0; });
-        drawChannel(colorU, 21, 21, flags, "U:", uvOffset, always,
+        drawCh(colorU, 21, 21, flags, "U:", uvOffset, always,
             [yuvWidth](int py, int px) -> size_t { return (static_cast<size_t>(py) * yuvWidth + px) * 3 + 1; });
-        drawChannel(colorV, 42, 21, flags, "V:", uvOffset, always,
+        drawCh(colorV, 42, 21, flags, "V:", uvOffset, always,
             [yuvWidth](int py, int px) -> size_t { return (static_cast<size_t>(py) * yuvWidth + px) * 3 + 2; });
     }
     else if (yuvType == YuvType::YUV444_PLANAR)
     {
-        drawChannel(colorY, 0, 21, Qt::AlignCenter, "Y:", 0, always, planarYIdx);
-        drawChannel(colorU, 21, 21, Qt::AlignCenter, "U:", uvOffset, always,
+        drawCh(colorY, 0, 21, Qt::AlignCenter, "Y:", 0, always, planarYIdx);
+        drawCh(colorU, 21, 21, Qt::AlignCenter, "U:", uvOffset, always,
             [planeSize, yuvWidth](int py, int px) -> size_t { return planeSize + static_cast<size_t>(py) * yuvWidth + px; });
-        drawChannel(colorV, 42, 21, Qt::AlignCenter, "V:", uvOffset, always,
+        drawCh(colorV, 42, 21, Qt::AlignCenter, "V:", uvOffset, always,
             [planeSize, yuvWidth](int py, int px) -> size_t { return planeSize * 2 + static_cast<size_t>(py) * yuvWidth + px; });
     }
     else if (yuvType == YuvType::YUV422_UYVY || yuvType == YuvType::YUV422_YUYV)
     {
         const size_t yOff = (yuvType == YuvType::YUV422_UYVY) ? 1 : 0;
         const size_t uvOff = 1 - yOff;
-        drawChannel(colorY, 0, 32, Qt::AlignCenter, "Y:", 0, always,
+        drawCh(colorY, 0, 32, Qt::AlignCenter, "Y:", 0, always,
             [yuvWidth, yOff](int py, int px) -> size_t { return (static_cast<size_t>(py) * yuvWidth + px) * 2 + yOff; });
-        drawChannel(colorU, 32, 32, Qt::AlignCenter, "U:", uvOffset,
+        drawCh(colorU, 32, 32, Qt::AlignCenter, "U:", uvOffset,
             [](int, int px) { return (px & 0x1) == 0; },
             [yuvWidth, uvOff](int py, int px) -> size_t { return (static_cast<size_t>(py) * yuvWidth + px) * 2 + uvOff; });
-        drawChannel(colorV, 32, 32, Qt::AlignCenter, "V:", uvOffset,
+        drawCh(colorV, 32, 32, Qt::AlignCenter, "V:", uvOffset,
             [](int, int px) { return (px & 0x1) != 0; },
             [yuvWidth, uvOff](int py, int px) -> size_t { return (static_cast<size_t>(py) * yuvWidth + px) * 2 + uvOff; });
     }
@@ -739,10 +747,10 @@ void ImageWidget::paintYuvPixVal(const QPoint &viewTopLeftPix, QPainter &painter
         const size_t uOff = (yuvType == YuvType::YUV420_NV12) ? 0 : 1;
         const size_t vOff = 1 - uOff;
         const auto even2x2 = [](int py, int px) { return ((py & 0x1) == 0) && ((px & 0x1) == 0); };
-        drawChannel(colorY, 0, 21, Qt::AlignCenter, "Y:", 0, always, planarYIdx);
-        drawChannel(colorU, 21, 21, Qt::AlignCenter, "U:", uvOffset, even2x2,
+        drawCh(colorY, 0, 21, Qt::AlignCenter, "Y:", 0, always, planarYIdx);
+        drawCh(colorU, 21, 21, Qt::AlignCenter, "U:", uvOffset, even2x2,
             [planeSize, yuvWidth, uOff](int py, int px) -> size_t { return planeSize + static_cast<size_t>(py / 2) * yuvWidth + px + uOff; });
-        drawChannel(colorV, 42, 21, Qt::AlignCenter, "V:", uvOffset, even2x2,
+        drawCh(colorV, 42, 21, Qt::AlignCenter, "V:", uvOffset, even2x2,
             [planeSize, yuvWidth, vOff](int py, int px) -> size_t { return planeSize + static_cast<size_t>(py / 2) * yuvWidth + px + vOff; });
     }
     else if (yuvType == YuvType::YUV420P_YU12 || yuvType == YuvType::YUV420P_YV12)
@@ -753,10 +761,10 @@ void ImageWidget::paintYuvPixVal(const QPoint &viewTopLeftPix, QPainter &painter
         const size_t vBase = (yuvType == YuvType::YUV420P_YU12) ? (planeSize + chromaPlaneSize) : planeSize;
         const int halfWidth = yuvWidth / 2;
         constexpr int flags = Qt::AlignCenter | Qt::TextWordWrap;
-        drawChannel(colorY, 0, 21, flags, "Y:", 0, always, planarYIdx);
-        drawChannel(colorU, 21, 21, flags, "U:", uvOffset, always,
+        drawCh(colorY, 0, 21, flags, "Y:", 0, always, planarYIdx);
+        drawCh(colorU, 21, 21, flags, "U:", uvOffset, always,
             [uBase, halfWidth](int py, int px) -> size_t { return uBase + static_cast<size_t>(py / 2) * halfWidth + px / 2; });
-        drawChannel(colorV, 42, 21, flags, "V:", uvOffset, always,
+        drawCh(colorV, 42, 21, flags, "V:", uvOffset, always,
             [vBase, halfWidth](int py, int px) -> size_t { return vBase + static_cast<size_t>(py / 2) * halfWidth + px / 2; });
     }
 }
@@ -772,7 +780,7 @@ void ImageWidget::paintEvent(QPaintEvent *event)
         font.setPixelSize(28);
         painter.setFont(font);
 
-        const qreal radius = qMin(curSize.height(), curSize.width()) / 16;
+        const qreal radius = static_cast<qreal>(qMin(curSize.height(), curSize.width())) / 16.0;
         QPen cusPen(Qt::CustomDashLine);
         cusPen.setWidth(6);
         cusPen.setColor(QColor(180, 180, 180));
@@ -804,7 +812,9 @@ void ImageWidget::paintEvent(QPaintEvent *event)
 
     const QRect imgRect(pixMap->rect());
     const float scaleRatio = zoomList[zoomIdx];
-    const QRect widgetRect(0, 0, static_cast<int>(imgRect.width() * scaleRatio), static_cast<int>(imgRect.height() * scaleRatio));
+    const QRect widgetRect(0, 0,
+                           static_cast<int>(static_cast<float>(imgRect.width()) * scaleRatio),
+                           static_cast<int>(static_cast<float>(imgRect.height()) * scaleRatio));
     painter.drawImage(widgetRect, *pixMap, imgRect);
 
     // 鼠标已有绘制或者正在绘制过程中
@@ -818,7 +828,7 @@ void ImageWidget::paintEvent(QPaintEvent *event)
                          ptCodInfo.paintCoordinates[1].y() - ptCodInfo.paintCoordinates[0].y());
     }
 
-    if (scaleRatio >= 96.0f)
+    if (scaleRatio >= 96.0F)
     {
         const int sclRatio = static_cast<int>(scaleRatio);
         const int layoutLeftMargin = parentWidget()->layout()->contentsMargins().left();
@@ -878,7 +888,7 @@ void ImageWidget::updateRoiCorner(int cornerIdx, const QPoint &pos, bool ceilSna
 {
     QPoint snapped = pos;
     const float scaleRatio = zoomList[zoomIdx];
-    if (scaleRatio >= 1.0f)
+    if (scaleRatio >= 1.0F)
     {
         const int step = static_cast<int>(scaleRatio);
         if (snapped.x() % step > 0)
@@ -960,7 +970,7 @@ void ImageWidget::mouseMoveEvent(QMouseEvent *event)
     if (doDragImg)
     {
         const float scaleRatio = zoomList[zoomIdx];
-        update(scaleRatio >= 96.0f ? pixValPaintRect.toRect() : zoomTextRect.toRect());
+        update(scaleRatio >= 96.0F ? pixValPaintRect.toRect() : zoomTextRect.toRect());
         imgDragEndPos = event->pos();
         emit inform_drag_img(imgDragStartPos, imgDragEndPos);
     }
@@ -1178,7 +1188,7 @@ void ImageWidget::loadHeicFile()
 
     releaseBuffer();
     pixMap = new QImage(width, height, QImage::Format_RGB888);
-    const int dstPixelsPerLine = pixMap->bytesPerLine() / 3;
+    const int dstPixelsPerLine = static_cast<int>(pixMap->bytesPerLine() / 3);
 
     if (cch == heif_chroma::heif_chroma_420)
     {
@@ -1236,7 +1246,7 @@ void ImageWidget::loadRawBuffer(BayerPatternType by, ByteOrderType order, int bi
 {
     pixMap = new QImage(width, height, QImage::Format_Grayscale8);
     unsigned char *bufferShow = pixMap->bits();
-    const int dstStride = pixMap->bytesPerLine();
+    const int dstStride = static_cast<int>(pixMap->bytesPerLine());
     const int shift = (bitDepth > 8) ? (bitDepth - 8) : 0;
 
     if (pixSize == 1)
@@ -1320,7 +1330,7 @@ void ImageWidget::setPixmap(BayerPatternType by, ByteOrderType order, int bitDep
     if (compact)
     {
         const qint64 compactBufferLength = (static_cast<qint64>(bitDepth) * width * height + 7) / 8;
-        std::unique_ptr<unsigned char[]> compactBuffer(new unsigned char[compactBufferLength]);
+        const std::unique_ptr<unsigned char[]> compactBuffer(new unsigned char[compactBufferLength]);
         rawFile.read(reinterpret_cast<char *>(compactBuffer.get()), compactBufferLength);
         rawFile.close();
 
@@ -1439,7 +1449,7 @@ void ImageWidget::setPixmap(YuvType tp, int bitDepth, int width, int height, int
     yuvFile.close();
 
     pixMap = new QImage(width, height, QImage::Format_RGB888);
-    convertYUV2RGB888(buffer, pixMap->bits(), bitDepth, width, height, tp, pixMap->bytesPerLine() / 3);
+    convertYUV2RGB888(buffer, pixMap->bits(), bitDepth, width, height, tp, static_cast<int>(pixMap->bytesPerLine() / 3));
 
     openedImgType = YUV_IMG;
     yuvDataBit = bitDepth;
@@ -1509,11 +1519,11 @@ void ImageWidget::processWheelZoom(QWheelEvent *event, int zoomDelta)
     rescaleRoiCoordinates(scaleRatio);
 
     const QSize originSize = pixMap->size();
-    const int scaledWidth = static_cast<int>(originSize.width() * scaleRatio);
-    const int scaledHeight = static_cast<int>(originSize.height() * scaleRatio);
+    const int scaledWidth = static_cast<int>(static_cast<float>(originSize.width()) * scaleRatio);
+    const int scaledHeight = static_cast<int>(static_cast<float>(originSize.height()) * scaleRatio);
 
-    const int newContainerX = static_cast<int>(pixIndX * scaleRatio) + marginLeft;
-    const int newContainerY = static_cast<int>(pixIndY * scaleRatio) + marginTop;
+    const int newContainerX = static_cast<int>(static_cast<float>(pixIndX) * scaleRatio) + marginLeft;
+    const int newContainerY = static_cast<int>(static_cast<float>(pixIndY) * scaleRatio) + marginTop;
 
     int hscrollbarValue = newContainerX - scrollAreaIndX;
     int vscrollbarValue = newContainerY - scrollAreaIndY;

@@ -315,8 +315,8 @@ bool IIViewer::loadDngFile(const QString &fileName, int scrollArea, bool reload)
 {
     const dng::DngImage dngImg = dng::DngParser::parse(fileName.toStdString());
     const int bitDepth = dngImg.bits_per_sample;
-    const int width = dngImg.width;
-    const int height = dngImg.height;
+    const int width = static_cast<int>(dngImg.width);
+    const int height = static_cast<int>(dngImg.height);
 
     if (dngImg.photometric_interpretation == 32803) // CFA
     {

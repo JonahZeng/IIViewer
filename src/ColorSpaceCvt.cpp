@@ -193,6 +193,39 @@ void unpackPlanarYuv(const T *yBuf, const T *uBuf, const T *vBuf, unsigned char 
         }
     }
 }
+template <typename SampleT, typename As1WordT>
+void unpackNonPlanarYuv(const unsigned char *yuvBuf, unsigned char *rgb888Buf,
+                        int bitDepth, int shift, int width, int height,
+                        YuvType yuvTp, int pixelStride)
+{
+    const auto *typedBuf = reinterpret_cast<const SampleT *>(yuvBuf);
+    switch (yuvTp)
+    {
+    case YuvType::YUV444_INTERLEAVE:
+        unpackYuv444Interleave(typedBuf, rgb888Buf, shift, width, height, pixelStride);
+        break;
+    case YuvType::YUV422_UYVY:
+        unpackYuv422Packed<SampleT, true>(typedBuf, rgb888Buf, shift, width, height, pixelStride);
+        break;
+    case YuvType::YUV422_YUYV:
+        unpackYuv422Packed<SampleT, false>(typedBuf, rgb888Buf, shift, width, height, pixelStride);
+        break;
+    case YuvType::YUV422_YUYV_AS1:
+        unpackYuv422As1<As1WordT, true>(reinterpret_cast<const As1WordT *>(yuvBuf), rgb888Buf, bitDepth, width, height, pixelStride);
+        break;
+    case YuvType::YUV422_UYVY_AS1:
+        unpackYuv422As1<As1WordT, false>(reinterpret_cast<const As1WordT *>(yuvBuf), rgb888Buf, bitDepth, width, height, pixelStride);
+        break;
+    case YuvType::YUV420_NV12:
+        unpackYuv420SemiPlanar<SampleT, false>(typedBuf, rgb888Buf, shift, width, height, pixelStride);
+        break;
+    case YuvType::YUV420_NV21:
+        unpackYuv420SemiPlanar<SampleT, true>(typedBuf, rgb888Buf, shift, width, height, pixelStride);
+        break;
+    default:
+        break;
+    }
+}
 } // namespace
 
 void convertYUV2RGB888(const unsigned char *yuvBuf, unsigned char *rgb888Buf, int bitDepth, int width, int height, YuvType yuv_tp, int wholepixperline)
@@ -230,55 +263,13 @@ void convertYUV2RGB888(const unsigned char *yuvBuf, unsigned char *rgb888Buf, in
         return;
     }
 
-    const int shift = is16Bit ? (bitDepth - BIT8) : 0;
-    if (yuv_tp == YuvType::YUV444_INTERLEAVE)
+    if (is16Bit)
     {
-        if (is16Bit)
-            unpackYuv444Interleave(reinterpret_cast<const uint16_t *>(yuvBuf), rgb888Buf, shift, width, height, wholepixperline);
-        else
-            unpackYuv444Interleave(yuvBuf, rgb888Buf, 0, width, height, wholepixperline);
+        unpackNonPlanarYuv<uint16_t, uint32_t>(yuvBuf, rgb888Buf, bitDepth, bitDepth - BIT8, width, height, yuv_tp, wholepixperline);
     }
-    else if (yuv_tp == YuvType::YUV422_UYVY)
+    else
     {
-        if (is16Bit)
-            unpackYuv422Packed<uint16_t, true>(reinterpret_cast<const uint16_t *>(yuvBuf), rgb888Buf, shift, width, height, wholepixperline);
-        else
-            unpackYuv422Packed<uint8_t, true>(yuvBuf, rgb888Buf, 0, width, height, wholepixperline);
-    }
-    else if (yuv_tp == YuvType::YUV422_YUYV)
-    {
-        if (is16Bit)
-            unpackYuv422Packed<uint16_t, false>(reinterpret_cast<const uint16_t *>(yuvBuf), rgb888Buf, shift, width, height, wholepixperline);
-        else
-            unpackYuv422Packed<uint8_t, false>(yuvBuf, rgb888Buf, 0, width, height, wholepixperline);
-    }
-    else if (yuv_tp == YuvType::YUV422_YUYV_AS1)
-    {
-        if (is16Bit)
-            unpackYuv422As1<uint32_t, true>(reinterpret_cast<const uint32_t *>(yuvBuf), rgb888Buf, bitDepth, width, height, wholepixperline);
-        else
-            unpackYuv422As1<uint16_t, true>(reinterpret_cast<const uint16_t *>(yuvBuf), rgb888Buf, bitDepth, width, height, wholepixperline);
-    }
-    else if (yuv_tp == YuvType::YUV422_UYVY_AS1)
-    {
-        if (is16Bit)
-            unpackYuv422As1<uint32_t, false>(reinterpret_cast<const uint32_t *>(yuvBuf), rgb888Buf, bitDepth, width, height, wholepixperline);
-        else
-            unpackYuv422As1<uint16_t, false>(reinterpret_cast<const uint16_t *>(yuvBuf), rgb888Buf, bitDepth, width, height, wholepixperline);
-    }
-    else if (yuv_tp == YuvType::YUV420_NV12)
-    {
-        if (is16Bit)
-            unpackYuv420SemiPlanar<uint16_t, false>(reinterpret_cast<const uint16_t *>(yuvBuf), rgb888Buf, shift, width, height, wholepixperline);
-        else
-            unpackYuv420SemiPlanar<uint8_t, false>(yuvBuf, rgb888Buf, 0, width, height, wholepixperline);
-    }
-    else if (yuv_tp == YuvType::YUV420_NV21)
-    {
-        if (is16Bit)
-            unpackYuv420SemiPlanar<uint16_t, true>(reinterpret_cast<const uint16_t *>(yuvBuf), rgb888Buf, shift, width, height, wholepixperline);
-        else
-            unpackYuv420SemiPlanar<uint8_t, true>(yuvBuf, rgb888Buf, 0, width, height, wholepixperline);
+        unpackNonPlanarYuv<uint8_t, uint16_t>(yuvBuf, rgb888Buf, bitDepth, 0, width, height, yuv_tp, wholepixperline);
     }
 
     convertPackedYuvToRgbInPlace(rgb888Buf, width, height, wholepixperline);

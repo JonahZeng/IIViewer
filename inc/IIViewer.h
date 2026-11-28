@@ -9,6 +9,7 @@
 #include <QUrl>
 #include <QPushButton>
 #include <QNetworkAccessManager>
+#include <cstdint>
 #include <functional>
 
 class QScreen;
@@ -20,7 +21,11 @@ class IIViewer final: public QMainWindow
 
 public:
     explicit IIViewer(QString& needOpenFilePath, QWidget *parent = nullptr);
-    virtual ~IIViewer();
+    ~IIViewer() override;
+    IIViewer(const IIViewer &) = delete;
+    IIViewer &operator=(const IIViewer &) = delete;
+    IIViewer(IIViewer &&) = delete;
+    IIViewer &operator=(IIViewer &&) = delete;
     void setTitle();
     void closeEvent(QCloseEvent *event) override;
     void dragEnterEvent(QDragEnterEvent *event) override;
@@ -43,7 +48,7 @@ private:
     void applyNativeSnapLayout();
     void refreshNativeShadow();
     void initNativeFrame();
-    enum class ImageFileFormat
+    enum class ImageFileFormat : uint8_t
     {
         Unsupported,
         Standard,

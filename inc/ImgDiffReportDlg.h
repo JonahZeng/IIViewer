@@ -11,9 +11,6 @@ public:
 
     ImgDiffReportDlg() = delete;
     explicit ImgDiffReportDlg(QWidget *parent);
-    ~ImgDiffReportDlg()
-    {
-    }
     void setReportInfo(const QString& info);
 
 private:

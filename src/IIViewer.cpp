@@ -58,7 +58,7 @@ static void applyColorScheme(IIVOptionDialog::ColorScheme scheme)
     if (scheme == IIVOptionDialog::ColorScheme::DARK && !styleSupportsScheme)
     {
         const QStringList styleKeys = QStyleFactory::keys();
-        const int windows11Idx = styleKeys.indexOf(QLatin1String("windows11"), Qt::CaseInsensitive);
+        const int windows11Idx = static_cast<int>(styleKeys.indexOf(QLatin1String("windows11"), Qt::CaseInsensitive));
         QApplication::setStyle(windows11Idx >= 0 ? styleKeys.at(windows11Idx) : styleKeys.first());
     }
     qApp->styleHints()->setColorScheme(scheme == IIVOptionDialog::ColorScheme::DARK
@@ -74,7 +74,7 @@ namespace
 constexpr int baseToolBarHeight = 34;
 constexpr int baseToolBarIconSize = 24;
 
-static void refreshWidgetFont(QWidget *widget, const QFont &font)
+void refreshWidgetFont(QWidget *widget, const QFont &font)
 {
     if (widget == nullptr)
     {
@@ -137,7 +137,7 @@ IIViewer::IIViewer(QString& needOpenFilePath, QWidget *parent) // NOLINT(readabi
     if(QStyleFactory::keys().contains(settings.theme))
     {
         QApplication::setStyle(settings.theme);
-        theme_idx = QStyleFactory::keys().indexOf(settings.theme);
+        theme_idx = static_cast<int>(QStyleFactory::keys().indexOf(settings.theme));
     }
     // Apply the color scheme after the style: switching style resets the
     // palette, and dark mode may itself force a scheme-capable style.
@@ -234,7 +234,7 @@ IIViewer::IIViewer(QString& needOpenFilePath, QWidget *parent) // NOLINT(readabi
     connect(ui.clearPaintBtn, &QPushButton::clicked, this, &IIViewer::clearPaint);
 
     // 统一绑定左右视图的 ROI、缩放、拖拽、滚动条与快捷打开信号
-    for (int pane : {LEFT_IMG_WIDGET, RIGHT_IMG_WIDGET})
+    for (const int pane : {LEFT_IMG_WIDGET, RIGHT_IMG_WIDGET})
     {
         const int otherPane = (pane == LEFT_IMG_WIDGET) ? RIGHT_IMG_WIDGET : LEFT_IMG_WIDGET;
         ImageWidget *label = ui.imageLabel.at(pane);
@@ -608,7 +608,7 @@ void IIViewer::onSysOptionAction(bool check)
 void IIViewer::openedFileChanged(const QString &filePath)
 {
     bool matched = false;
-    for (int pane : {LEFT_IMG_WIDGET, RIGHT_IMG_WIDGET})
+    for (const int pane : {LEFT_IMG_WIDGET, RIGHT_IMG_WIDGET})
     {
         if (filePath != openedFile.at(pane))
         {
@@ -987,7 +987,7 @@ bool IIViewer::openLocalFile(const QString &filePath, int pane, bool updateWorkP
         return false;
     }
 
-    const QString path = filePath; // 复制一份，防止历史列表回调在更新行时释放捕获源
+    const QString path = filePath; // NOLINT(performance-unnecessary-copy-initialization) -- 复制一份，防止历史列表回调在更新行时释放捕获源
     const QFileInfo info(path);
     if (!info.isFile())
     {
@@ -1332,7 +1332,7 @@ void IIViewer::syncZoom(int targetPane, int zoomIdx, bool isZoomIn)
 
 void IIViewer::clearPaint()
 {
-    for (int pane : {LEFT_IMG_WIDGET, RIGHT_IMG_WIDGET})
+    for (const int pane : {LEFT_IMG_WIDGET, RIGHT_IMG_WIDGET})
     {
         ui.roiEdits.at(pane).clear();
         ImageWidget *widget = ui.imageLabel.at(pane);
@@ -1397,7 +1397,7 @@ void IIViewer::dropEvent(QDropEvent *event)
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     const QPointF dropPt = event->posF();
 #else
-    QPointF dropPt = event->position();
+    const QPointF dropPt = event->position();
 #endif
     if (dropPt.x() < mainWidget_rect.left() || dropPt.x() > mainWidget_rect.right() || dropPt.y() < mainWidget_rect.top() || dropPt.y() > mainWidget_rect.bottom())
     {

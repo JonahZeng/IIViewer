@@ -18,7 +18,11 @@ class DataVisualDialog final : public QDialog
 public:
     DataVisualDialog() = delete;
     DataVisualDialog(QWidget *parent, bool prepared, ImageWidget *wg, QPoint st0, QPoint st1);
-    ~DataVisualDialog();
+    ~DataVisualDialog() override;
+    DataVisualDialog(const DataVisualDialog &) = delete;
+    DataVisualDialog &operator=(const DataVisualDialog &) = delete;
+    DataVisualDialog(DataVisualDialog &&) = delete;
+    DataVisualDialog &operator=(DataVisualDialog &&) = delete;
 
 private:
     QCheckBox *dispR;

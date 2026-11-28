@@ -136,6 +136,210 @@ Q3DSurface::SelectionFlags selectionModeForId(int idx)
         return Q3DSurface::SelectionNone;
     }
 }
+
+template <typename SampleFn>
+void populateSingleSeries(Q3DSurface *graph,
+                          QSurface3DSeries *series0,
+                          const std::array<QCheckBox *, 3> &checkBoxes,
+                          int leftPos, int topPos, int width, int height,
+                          const QColor &color,
+                          const SampleFn &sampleAt)
+{
+    auto *dataArray = new QSurfaceDataArray;
+    dataArray->reserve(height);
+    for (int i = 0; i < height; ++i)
+    {
+        auto *row = new QSurfaceDataRow(width);
+        for (int j = 0; j < width; ++j)
+        {
+            (*row)[j].setPosition(QVector3D(static_cast<float>(j), sampleAt(leftPos + j, topPos + i), static_cast<float>(i)));
+        }
+        dataArray->append(row);
+    }
+    series0->dataProxy()->resetArray(dataArray);
+    series0->setBaseColor(color);
+    series0->setVisible(true);
+    checkBoxes[0]->setChecked(true);
+    checkBoxes[1]->setChecked(false);
+    checkBoxes[2]->setChecked(false);
+    checkBoxes[1]->setDisabled(true);
+    checkBoxes[2]->setDisabled(true);
+    graph->addSeries(series0);
+}
+
+template <typename SampleFn>
+void populateTripleSeries(Q3DSurface *graph,
+                          const std::array<QSurface3DSeries *, 3> &seriesList,
+                          const std::array<QCheckBox *, 3> &checkBoxes,
+                          int leftPos, int topPos, int width, int height,
+                          const std::array<QColor, 3> &colors,
+                          const SampleFn &sampleTripletAt)
+{
+    std::array<QSurfaceDataArray *, 3> arrays = {
+        new QSurfaceDataArray, new QSurfaceDataArray, new QSurfaceDataArray
+    };
+    for (auto *arr : arrays)
+    {
+        arr->reserve(height);
+    }
+    for (int i = 0; i < height; ++i)
+    {
+        std::array<QSurfaceDataRow *, 3> rows = {
+            new QSurfaceDataRow(width), new QSurfaceDataRow(width), new QSurfaceDataRow(width)
+        };
+        for (int j = 0; j < width; ++j)
+        {
+            float c0 = 0.0F;
+            float c1 = 0.0F;
+            float c2 = 0.0F;
+            sampleTripletAt(leftPos + j, topPos + i, c0, c1, c2);
+            (*rows[0])[j].setPosition(QVector3D(static_cast<float>(j), c0, static_cast<float>(i)));
+            (*rows[1])[j].setPosition(QVector3D(static_cast<float>(j), c1, static_cast<float>(i)));
+            (*rows[2])[j].setPosition(QVector3D(static_cast<float>(j), c2, static_cast<float>(i)));
+        }
+        for (int k = 0; k < 3; ++k)
+        {
+            arrays[k]->append(rows[k]);
+        }
+    }
+    for (int k = 0; k < 3; ++k)
+    {
+        seriesList[k]->dataProxy()->resetArray(arrays[k]);
+        seriesList[k]->setBaseColor(colors[k]);
+        seriesList[k]->setVisible(true);
+        checkBoxes[k]->setChecked(true);
+        graph->addSeries(seriesList[k]);
+    }
+}
+
+void populateSurfaceData(Q3DSurface *graph,
+                         const std::array<QSurface3DSeries *, 3> &seriesList,
+                         const std::array<QCheckBox *, 3> &checkBoxes,
+                         ImageWidget *wgt, QPoint st0, QPoint st1)
+{
+    const int leftPos = qMin(st0.x(), st1.x());
+    const int topPos = qMin(st0.y(), st1.y());
+    const int width = std::abs(st0.x() - st1.x());
+    const int height = std::abs(st0.y() - st1.y());
+    const int lineWidth = wgt->pixMap->width();
+    const std::array<QColor, 3> rgbColors = {QColor(255, 0, 0), QColor(0, 255, 0), QColor(0, 0, 255)};
+
+    switch (wgt->openedImgType)
+    {
+    case OpenedImageType::NORMAL_IMG:
+        populateTripleSeries(graph, seriesList, checkBoxes, leftPos, topPos, width, height, rgbColors,
+            [wgt](int col, int row, float &r, float &g, float &b) {
+                const QColor c = wgt->pixMap->pixelColor(col, row);
+                r = static_cast<float>(c.red());
+                g = static_cast<float>(c.green());
+                b = static_cast<float>(c.blue());
+            });
+        break;
+
+    case OpenedImageType::PNM_IMG:
+        if (wgt->pixMap->format() == QImage::Format_Grayscale8)
+        {
+            const unsigned char *buffer = wgt->pnmDataPtr;
+            const int bitDepth = wgt->pnmDataBit;
+            populateSingleSeries(graph, seriesList[0], checkBoxes, leftPos, topPos, width, height, QColor(100, 100, 100),
+                [buffer, bitDepth, lineWidth](int col, int row) {
+                    return static_cast<float>(readSample(buffer, bitDepth, static_cast<size_t>(row) * lineWidth + col));
+                });
+        }
+        else
+        {
+            const unsigned char *buffer = wgt->pnmDataPtr;
+            const int bitDepth = wgt->pnmDataBit;
+            populateTripleSeries(graph, seriesList, checkBoxes, leftPos, topPos, width, height, rgbColors,
+                [buffer, bitDepth, lineWidth](int col, int row, float &r, float &g, float &b) {
+                    const size_t base = (static_cast<size_t>(row) * lineWidth + col) * 3;
+                    r = static_cast<float>(readSample(buffer, bitDepth, base + 0));
+                    g = static_cast<float>(readSample(buffer, bitDepth, base + 1));
+                    b = static_cast<float>(readSample(buffer, bitDepth, base + 2));
+                });
+        }
+        break;
+
+    case OpenedImageType::RGB_IMG:
+    {
+        const unsigned char *buffer = wgt->rgbDataPtr;
+        const int bitDepth = wgt->rgbDataBit;
+        populateTripleSeries(graph, seriesList, checkBoxes, leftPos, topPos, width, height, rgbColors,
+            [buffer, bitDepth, lineWidth](int col, int row, float &r, float &g, float &b) {
+                const size_t base = (static_cast<size_t>(row) * lineWidth + col) * 3;
+                r = static_cast<float>(readSample(buffer, bitDepth, base + 0));
+                g = static_cast<float>(readSample(buffer, bitDepth, base + 1));
+                b = static_cast<float>(readSample(buffer, bitDepth, base + 2));
+            });
+        break;
+    }
+
+    case OpenedImageType::PGM_IMG:
+    {
+        const unsigned char *buffer = wgt->pgmDataPtr;
+        const int bitDepth = wgt->pgmDataBit;
+        populateSingleSeries(graph, seriesList[0], checkBoxes, leftPos, topPos, width, height, QColor(100, 100, 100),
+            [buffer, bitDepth, lineWidth](int col, int row) {
+                return static_cast<float>(readSample(buffer, bitDepth, static_cast<size_t>(row) * lineWidth + col));
+            });
+        break;
+    }
+
+    case OpenedImageType::RAW_IMG:
+    {
+        const unsigned char *buffer = wgt->rawDataPtr;
+        const int bitDepth = wgt->rawDataBit;
+        const bool isBigEndian = (wgt->rawByteOrderType == ByteOrderType::RAW_BIG_ENDIAN);
+        populateSingleSeries(graph, seriesList[0], checkBoxes, leftPos, topPos, width, height, QColor(160, 160, 160),
+            [buffer, bitDepth, lineWidth, isBigEndian](int col, int row) {
+                return static_cast<float>(readSample(buffer, bitDepth, static_cast<size_t>(row) * lineWidth + col, isBigEndian));
+            });
+        break;
+    }
+
+    case OpenedImageType::YUV_IMG:
+    {
+        const unsigned char *buffer = wgt->yuvDataPtr;
+        const int bitDepth = wgt->yuvDataBit;
+        const int lineHeight = wgt->pixMap->height();
+        const YuvType yuvTp = wgt->yuvType;
+
+        checkBoxes[0]->setText("Y");
+        checkBoxes[1]->setText("U");
+        checkBoxes[2]->setText("V");
+
+        if (yuvTp == YUV400)
+        {
+            populateSingleSeries(graph, seriesList[0], checkBoxes, leftPos, topPos, width, height, QColor(200, 200, 200),
+                [buffer, bitDepth, lineWidth](int col, int row) {
+                    return static_cast<float>(readSample(buffer, bitDepth, static_cast<size_t>(row) * lineWidth + col));
+                });
+        }
+        else
+        {
+            const std::array<QColor, 3> yuvColors = {
+                QColor(200, 200, 200), // Y - gray
+                QColor(0, 50, 255),    // U - blue
+                QColor(255, 50, 0),    // V - red
+            };
+            populateTripleSeries(graph, seriesList, checkBoxes, leftPos, topPos, width, height, yuvColors,
+                [yuvTp, buffer, bitDepth, lineWidth, lineHeight](int col, int row, float &y, float &u, float &v) {
+                    unsigned int yVal = 0;
+                    unsigned int uVal = 0;
+                    unsigned int vVal = 0;
+                    readYuvPixel(yuvTp, buffer, bitDepth, lineWidth, lineHeight, col, row, yVal, uVal, vVal);
+                    y = static_cast<float>(yVal);
+                    u = static_cast<float>(uVal);
+                    v = static_cast<float>(vVal);
+                });
+        }
+        break;
+    }
+
+    default:
+        break;
+    }
+}
 } // namespace
 
 DataVisualDialog::DataVisualDialog(QWidget *parent, bool prepared, ImageWidget *wgt, QPoint st0, QPoint st1)
@@ -204,186 +408,9 @@ DataVisualDialog::DataVisualDialog(QWidget *parent, bool prepared, ImageWidget *
     series1 = createSeries();
     series2 = createSeries();
 
-    const int leftPos = qMin(st0.x(), st1.x());
-    const int topPos = qMin(st0.y(), st1.y());
-    const int width = std::abs(st0.x() - st1.x());
-    const int height = std::abs(st0.y() - st1.y());
-
-    auto populateSingleSeries = [&](const QColor &color, auto &&sampleAt) {
-        auto *dataArray = new QSurfaceDataArray;
-        dataArray->reserve(height);
-        for (int i = 0; i < height; ++i)
-        {
-            auto *row = new QSurfaceDataRow(width);
-            for (int j = 0; j < width; ++j)
-            {
-                (*row)[j].setPosition(QVector3D(static_cast<float>(j), sampleAt(leftPos + j, topPos + i), static_cast<float>(i)));
-            }
-            dataArray->append(row);
-        }
-        series0->dataProxy()->resetArray(dataArray);
-        series0->setBaseColor(color);
-        series0->setVisible(true);
-        dispR->setChecked(true);
-        dispG->setChecked(false);
-        dispB->setChecked(false);
-        dispG->setDisabled(true);
-        dispB->setDisabled(true);
-        graph->addSeries(series0);
-    };
-
-    auto populateTripleSeries = [&](const std::array<QColor, 3> &colors, auto &&sampleTripletAt) {
-        std::array<QSurfaceDataArray *, 3> arrays = {
-            new QSurfaceDataArray, new QSurfaceDataArray, new QSurfaceDataArray
-        };
-        for (auto *arr : arrays)
-        {
-            arr->reserve(height);
-        }
-        for (int i = 0; i < height; ++i)
-        {
-            std::array<QSurfaceDataRow *, 3> rows = {
-                new QSurfaceDataRow(width), new QSurfaceDataRow(width), new QSurfaceDataRow(width)
-            };
-            for (int j = 0; j < width; ++j)
-            {
-                float c0 = 0.0f;
-                float c1 = 0.0f;
-                float c2 = 0.0f;
-                sampleTripletAt(leftPos + j, topPos + i, c0, c1, c2);
-                (*rows[0])[j].setPosition(QVector3D(static_cast<float>(j), c0, static_cast<float>(i)));
-                (*rows[1])[j].setPosition(QVector3D(static_cast<float>(j), c1, static_cast<float>(i)));
-                (*rows[2])[j].setPosition(QVector3D(static_cast<float>(j), c2, static_cast<float>(i)));
-            }
-            for (int k = 0; k < 3; ++k)
-            {
-                arrays[k]->append(rows[k]);
-            }
-        }
-        const std::array<QSurface3DSeries *, 3> seriesList = {series0, series1, series2};
-        const std::array<QCheckBox *, 3> checkBoxes = {dispR, dispG, dispB};
-        for (int k = 0; k < 3; ++k)
-        {
-            seriesList[k]->dataProxy()->resetArray(arrays[k]);
-            seriesList[k]->setBaseColor(colors[k]);
-            seriesList[k]->setVisible(true);
-            checkBoxes[k]->setChecked(true);
-            graph->addSeries(seriesList[k]);
-        }
-    };
-
-    const std::array<QColor, 3> rgbColors = {QColor(255, 0, 0), QColor(0, 255, 0), QColor(0, 0, 255)};
-
     if (prepared)
     {
-        const int lineWidth = wgt->pixMap->width();
-        switch (wgt->openedImgType)
-        {
-        case OpenedImageType::NORMAL_IMG:
-            populateTripleSeries(rgbColors, [wgt](int col, int row, float &r, float &g, float &b) {
-                const QColor c = wgt->pixMap->pixelColor(col, row);
-                r = static_cast<float>(c.red());
-                g = static_cast<float>(c.green());
-                b = static_cast<float>(c.blue());
-            });
-            break;
-
-        case OpenedImageType::PNM_IMG:
-            if (wgt->pixMap->format() == QImage::Format_Grayscale8)
-            {
-                const unsigned char *buffer = wgt->pnmDataPtr;
-                const int bitDepth = wgt->pnmDataBit;
-                populateSingleSeries(QColor(100, 100, 100), [buffer, bitDepth, lineWidth](int col, int row) {
-                    return static_cast<float>(readSample(buffer, bitDepth, static_cast<size_t>(row) * lineWidth + col));
-                });
-            }
-            else
-            {
-                const unsigned char *buffer = wgt->pnmDataPtr;
-                const int bitDepth = wgt->pnmDataBit;
-                populateTripleSeries(rgbColors, [buffer, bitDepth, lineWidth](int col, int row, float &r, float &g, float &b) {
-                    const size_t base = (static_cast<size_t>(row) * lineWidth + col) * 3;
-                    r = static_cast<float>(readSample(buffer, bitDepth, base + 0));
-                    g = static_cast<float>(readSample(buffer, bitDepth, base + 1));
-                    b = static_cast<float>(readSample(buffer, bitDepth, base + 2));
-                });
-            }
-            break;
-
-        case OpenedImageType::RGB_IMG:
-        {
-            const unsigned char *buffer = wgt->rgbDataPtr;
-            const int bitDepth = wgt->rgbDataBit;
-            populateTripleSeries(rgbColors, [buffer, bitDepth, lineWidth](int col, int row, float &r, float &g, float &b) {
-                const size_t base = (static_cast<size_t>(row) * lineWidth + col) * 3;
-                r = static_cast<float>(readSample(buffer, bitDepth, base + 0));
-                g = static_cast<float>(readSample(buffer, bitDepth, base + 1));
-                b = static_cast<float>(readSample(buffer, bitDepth, base + 2));
-            });
-            break;
-        }
-
-        case OpenedImageType::PGM_IMG:
-        {
-            const unsigned char *buffer = wgt->pgmDataPtr;
-            const int bitDepth = wgt->pgmDataBit;
-            populateSingleSeries(QColor(100, 100, 100), [buffer, bitDepth, lineWidth](int col, int row) {
-                return static_cast<float>(readSample(buffer, bitDepth, static_cast<size_t>(row) * lineWidth + col));
-            });
-            break;
-        }
-
-        case OpenedImageType::RAW_IMG:
-        {
-            const unsigned char *buffer = wgt->rawDataPtr;
-            const int bitDepth = wgt->rawDataBit;
-            const bool isBigEndian = (wgt->rawByteOrderType == ByteOrderType::RAW_BIG_ENDIAN);
-            populateSingleSeries(QColor(160, 160, 160), [buffer, bitDepth, lineWidth, isBigEndian](int col, int row) {
-                return static_cast<float>(readSample(buffer, bitDepth, static_cast<size_t>(row) * lineWidth + col, isBigEndian));
-            });
-            break;
-        }
-
-        case OpenedImageType::YUV_IMG:
-        {
-            const unsigned char *buffer = wgt->yuvDataPtr;
-            const int bitDepth = wgt->yuvDataBit;
-            const int lineHeight = wgt->pixMap->height();
-            const YuvType yuvTp = wgt->yuvType;
-
-            dispR->setText("Y");
-            dispG->setText("U");
-            dispB->setText("V");
-
-            if (yuvTp == YUV400)
-            {
-                populateSingleSeries(QColor(200, 200, 200), [buffer, bitDepth, lineWidth](int col, int row) {
-                    return static_cast<float>(readSample(buffer, bitDepth, static_cast<size_t>(row) * lineWidth + col));
-                });
-            }
-            else
-            {
-                const std::array<QColor, 3> yuvColors = {
-                    QColor(200, 200, 200), // Y - gray
-                    QColor(0, 50, 255),    // U - blue
-                    QColor(255, 50, 0),    // V - red
-                };
-                populateTripleSeries(yuvColors, [yuvTp, buffer, bitDepth, lineWidth, lineHeight](int col, int row, float &y, float &u, float &v) {
-                    unsigned int yVal = 0;
-                    unsigned int uVal = 0;
-                    unsigned int vVal = 0;
-                    readYuvPixel(yuvTp, buffer, bitDepth, lineWidth, lineHeight, col, row, yVal, uVal, vVal);
-                    y = static_cast<float>(yVal);
-                    u = static_cast<float>(uVal);
-                    v = static_cast<float>(vVal);
-                });
-            }
-            break;
-        }
-
-        default:
-            break;
-        }
+        populateSurfaceData(graph, {series0, series1, series2}, {dispR, dispG, dispB}, wgt, st0, st1);
     }
 
     graph->axisX()->setLabelFormat("%.2f");

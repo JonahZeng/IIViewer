@@ -23,16 +23,21 @@ constexpr int baseWindowButtonWidth = 46;
 constexpr int baseWindowButtonIconSize = 12;
 constexpr int baseLeftMargin = 8;
 constexpr int baseLayoutSpacing = 4;
+
+#ifdef Q_OS_WINDOWS
+HWND widgetHwnd(const QWidget *widget)
+{
+    return reinterpret_cast<HWND>(widget->winId()); // NOLINT(performance-no-int-to-ptr)
+}
+#endif
 }
 
 TitleBar::TitleBar(QWidget *parent)
     : QWidget(parent),
       iconLabel(new QLabel(this)),
-      menuBarWidget(nullptr),
       minimizeButton(new QPushButton(this)),
       maximizeButton(new QPushButton(this)),
-      closeButton(new QPushButton(this)),
-      scale(1.0)
+      closeButton(new QPushButton(this))
 {
     setObjectName(QStringLiteral("titleBar"));
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -75,8 +80,7 @@ TitleBar::TitleBar(QWidget *parent)
         if (QWidget *topLevelWindow = this->window())
         {
 #ifdef Q_OS_WINDOWS
-            const HWND hwnd = reinterpret_cast<HWND>(topLevelWindow->winId());
-            SendMessage(hwnd, WM_SYSCOMMAND, SC_MINIMIZE, 0);
+            SendMessage(widgetHwnd(topLevelWindow), WM_SYSCOMMAND, SC_MINIMIZE, 0);
 #else
             topLevelWindow->showMinimized();
 #endif
@@ -86,8 +90,7 @@ TitleBar::TitleBar(QWidget *parent)
         if (QWidget *topLevelWindow = this->window())
         {
 #ifdef Q_OS_WINDOWS
-            const HWND hwnd = reinterpret_cast<HWND>(topLevelWindow->winId());
-            SendMessage(hwnd, WM_SYSCOMMAND,
+            SendMessage(widgetHwnd(topLevelWindow), WM_SYSCOMMAND,
                 topLevelWindow->isMaximized() ? SC_RESTORE : SC_MAXIMIZE, 0);
 #else
             if (topLevelWindow->isMaximized())
@@ -105,8 +108,7 @@ TitleBar::TitleBar(QWidget *parent)
         if (auto *window = this->window())
         {
 #ifdef Q_OS_WINDOWS
-            const HWND hwnd = reinterpret_cast<HWND>(window->winId());
-            SendMessage(hwnd, WM_SYSCOMMAND, SC_CLOSE, 0);
+            SendMessage(widgetHwnd(window), WM_SYSCOMMAND, SC_CLOSE, 0);
 #else
             window->close();
 #endif
@@ -233,8 +235,7 @@ void TitleBar::mouseDoubleClickEvent(QMouseEvent *event)
         if (auto *mainWindow = qobject_cast<QMainWindow *>(window()))
         {
 #ifdef Q_OS_WINDOWS
-            const HWND hwnd = reinterpret_cast<HWND>(mainWindow->winId());
-            SendMessage(hwnd, WM_SYSCOMMAND,
+            SendMessage(widgetHwnd(mainWindow), WM_SYSCOMMAND,
                 mainWindow->isMaximized() ? SC_RESTORE : SC_MAXIMIZE, 0);
 #else
             if (mainWindow->isMaximized())

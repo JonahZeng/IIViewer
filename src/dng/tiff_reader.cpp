@@ -5,8 +5,7 @@
 
 namespace dng {
 
-TiffReader::TiffReader(const std::string& path)
-    : little_endian_(true) {
+TiffReader::TiffReader(const std::string& path) {
     file_.open(path, std::ios::binary);
     if (!file_.is_open()) {
         throw std::runtime_error("Cannot open file: " + path);
@@ -24,15 +23,19 @@ TiffReader::TiffReader(const std::string& path)
     }
 
     // Read magic number 42 (0x002A)
-    uint16_t magic = read_u16(2);
+    const uint16_t magic = read_u16(2);
     if (magic != 42) {
         throw std::runtime_error("Invalid TIFF magic number: " + std::to_string(magic));
     }
 }
 
 TiffReader::~TiffReader() {
-    if (file_.is_open()) {
-        file_.close();
+    try {
+        if (file_.is_open()) {
+            file_.close();
+        }
+    } catch (...) {
+        // Never allow exceptions to escape destructor
     }
 }
 
@@ -95,7 +98,7 @@ IFD TiffReader::parse_ifd(uint64_t offset) {
     IFD ifd;
     ifd.offset = offset;
 
-    uint16_t num_entries = read_u16(offset);
+    const uint16_t num_entries = read_u16(offset);
     ifd.tags.reserve(num_entries);
 
     uint64_t cursor = offset + 2;
@@ -107,7 +110,7 @@ IFD TiffReader::parse_ifd(uint64_t offset) {
         tag.count = read_u32(cursor + 4);
 
         // Read the 4-byte value/offset field
-        uint32_t raw_val = read_u32(cursor + 8);
+        const uint32_t raw_val = read_u32(cursor + 8);
         tag.value_or_offset = raw_val;
 
         ifd.tags.push_back(tag);
@@ -118,7 +121,7 @@ IFD TiffReader::parse_ifd(uint64_t offset) {
     return ifd;
 }
 
-const TiffTag* TiffReader::find_tag(const IFD& ifd, uint16_t tag_id) const {
+const TiffTag* TiffReader::find_tag(const IFD& ifd, uint16_t tag_id) {
     for (const auto& tag : ifd.tags) {
         if (tag.tag_id == tag_id) {
             return &tag;
@@ -129,15 +132,10 @@ const TiffTag* TiffReader::find_tag(const IFD& ifd, uint16_t tag_id) const {
 
 // --- Tag data offset computation ---
 
-uint64_t TiffReader::tag_data_offset(const TiffTag& tag) const {
-    uint32_t total_bytes = tiff_type_size(tag.type) * tag.count;
+uint64_t TiffReader::tag_data_offset(const TiffTag& tag) {
+    const uint32_t total_bytes = tiff_type_size(tag.type) * tag.count;
     if (total_bytes <= 4) {
-        // Value is inline in the 4-byte field
-        // For little-endian files, the value starts at byte 0 of the field.
-        // For big-endian files, the value is at the beginning of the 4-byte field too.
-        // The value_or_offset field was already byte-swapped as a uint32,
-        // but for inline data we need to re-interpret the raw bytes.
-        // We return the entry_offset + 8 (position of the value field).
+        // Value is inline in the 4-byte field (entry_offset + 8).
         return tag.entry_offset + 8;
     }
     // Data is at the offset stored in value_or_offset
@@ -147,31 +145,39 @@ uint64_t TiffReader::tag_data_offset(const TiffTag& tag) const {
 // --- Typed accessors ---
 
 uint16_t TiffReader::get_u16(const TiffTag& tag) {
-    if (tag.count < 1) throw std::runtime_error("Empty tag");
-    uint64_t off = tag_data_offset(tag);
+    if (tag.count < 1) {
+        throw std::runtime_error("Empty tag");
+    }
+    const uint64_t off = tag_data_offset(tag);
     return read_u16(off);
 }
 
 uint32_t TiffReader::get_u32(const TiffTag& tag) {
-    if (tag.count < 1) throw std::runtime_error("Empty tag");
-    uint64_t off = tag_data_offset(tag);
+    if (tag.count < 1) {
+        throw std::runtime_error("Empty tag");
+    }
+    const uint64_t off = tag_data_offset(tag);
     return read_u32(off);
 }
 
 float TiffReader::get_f32(const TiffTag& tag) {
-    if (tag.count < 1) throw std::runtime_error("Empty tag");
-    uint64_t off = tag_data_offset(tag);
+    if (tag.count < 1) {
+        throw std::runtime_error("Empty tag");
+    }
+    const uint64_t off = tag_data_offset(tag);
     return read_f32(off);
 }
 
 double TiffReader::get_f64(const TiffTag& tag) {
-    if (tag.count < 1) throw std::runtime_error("Empty tag");
-    uint64_t off = tag_data_offset(tag);
+    if (tag.count < 1) {
+        throw std::runtime_error("Empty tag");
+    }
+    const uint64_t off = tag_data_offset(tag);
     return read_f64(off);
 }
 
 std::vector<uint8_t> TiffReader::get_bytes(const TiffTag& tag) {
-    uint64_t off = tag_data_offset(tag);
+    const uint64_t off = tag_data_offset(tag);
     std::vector<uint8_t> buf(tag.count);
     if (tag.count > 0) {
         read_at(off, buf.data(), tag.count);
@@ -180,72 +186,77 @@ std::vector<uint8_t> TiffReader::get_bytes(const TiffTag& tag) {
 }
 
 std::vector<uint16_t> TiffReader::get_u16_array(const TiffTag& tag) {
-    uint64_t off = tag_data_offset(tag);
+    const uint64_t off = tag_data_offset(tag);
     std::vector<uint16_t> buf(tag.count);
     for (uint32_t i = 0; i < tag.count; ++i) {
-        buf[i] = read_u16(off + i * 2);
+        buf[i] = read_u16(off + static_cast<uint64_t>(i) * 2);
     }
     return buf;
 }
 
 std::vector<uint32_t> TiffReader::get_u32_array(const TiffTag& tag) {
-    uint64_t off = tag_data_offset(tag);
+    const uint64_t off = tag_data_offset(tag);
     std::vector<uint32_t> buf(tag.count);
     for (uint32_t i = 0; i < tag.count; ++i) {
-        buf[i] = read_u32(off + i * 4);
+        buf[i] = read_u32(off + static_cast<uint64_t>(i) * 4);
     }
     return buf;
 }
 
 std::vector<float> TiffReader::get_f32_array(const TiffTag& tag) {
-    uint64_t off = tag_data_offset(tag);
+    const uint64_t off = tag_data_offset(tag);
     std::vector<float> buf(tag.count);
     for (uint32_t i = 0; i < tag.count; ++i) {
-        buf[i] = read_f32(off + i * 4);
+        buf[i] = read_f32(off + static_cast<uint64_t>(i) * 4);
     }
     return buf;
 }
 
 std::vector<double> TiffReader::get_f64_array(const TiffTag& tag) {
-    uint64_t off = tag_data_offset(tag);
+    const uint64_t off = tag_data_offset(tag);
     std::vector<double> buf(tag.count);
     for (uint32_t i = 0; i < tag.count; ++i) {
-        buf[i] = read_f64(off + i * 8);
+        buf[i] = read_f64(off + static_cast<uint64_t>(i) * 8);
     }
     return buf;
 }
 
 double TiffReader::get_rational(const TiffTag& tag) {
-    if (tag.count < 1) throw std::runtime_error("Empty rational tag");
-    uint64_t off = tag_data_offset(tag);
-    uint32_t num = read_u32(off);
-    uint32_t den = read_u32(off + 4);
-    if (den == 0) return 0.0;
+    if (tag.count < 1) {
+        throw std::runtime_error("Empty rational tag");
+    }
+    const uint64_t off = tag_data_offset(tag);
+    const uint32_t num = read_u32(off);
+    const uint32_t den = read_u32(off + 4);
+    if (den == 0) {
+        return 0.0;
+    }
     return static_cast<double>(num) / static_cast<double>(den);
 }
 
 std::vector<double> TiffReader::get_rational_array(const TiffTag& tag) {
-    uint64_t off = tag_data_offset(tag);
+    const uint64_t off = tag_data_offset(tag);
     std::vector<double> buf(tag.count);
     for (uint32_t i = 0; i < tag.count; ++i) {
-        uint32_t num = read_u32(off + i * 8);
-        uint32_t den = read_u32(off + i * 8 + 4);
+        const uint32_t num = read_u32(off + static_cast<uint64_t>(i) * 8);
+        const uint32_t den = read_u32(off + static_cast<uint64_t>(i) * 8 + 4);
         buf[i] = (den == 0) ? 0.0 : static_cast<double>(num) / static_cast<double>(den);
     }
     return buf;
 }
 
 std::string TiffReader::get_ascii(const TiffTag& tag) {
-    uint64_t off = tag_data_offset(tag);
-    std::vector<char> buf(tag.count);
-    if (tag.count > 0) {
-        read_at(off, buf.data(), tag.count);
+    const uint64_t off = tag_data_offset(tag);
+    if (tag.count == 0) {
+        return {};
     }
+    std::vector<char> buf(tag.count);
+    read_at(off, buf.data(), tag.count);
     // Ensure null termination
-    if (!buf.empty() && buf.back() != '\0') {
+    if (buf.back() != '\0') {
         buf.push_back('\0');
     }
-    return std::string(buf.data());
+    return {buf.data()};
 }
 
 std::vector<uint8_t> TiffReader::get_undefined(const TiffTag& tag) {
@@ -253,24 +264,27 @@ std::vector<uint8_t> TiffReader::get_undefined(const TiffTag& tag) {
 }
 
 double TiffReader::get_srational(const TiffTag& tag) {
-    if (tag.count < 1) throw std::runtime_error("Empty srational tag");
-    uint64_t off = tag_data_offset(tag);
-    int32_t num = read_s32(off);
-    int32_t den = read_s32(off + 4);
-    if (den == 0) return 0.0;
+    if (tag.count < 1) {
+        throw std::runtime_error("Empty srational tag");
+    }
+    const uint64_t off = tag_data_offset(tag);
+    const int32_t num = read_s32(off);
+    const int32_t den = read_s32(off + 4);
+    if (den == 0) {
+        return 0.0;
+    }
     return static_cast<double>(num) / static_cast<double>(den);
 }
 
 std::vector<double> TiffReader::get_srational_array(const TiffTag& tag) {
-    uint64_t off = tag_data_offset(tag);
+    const uint64_t off = tag_data_offset(tag);
     std::vector<double> buf(tag.count);
     for (uint32_t i = 0; i < tag.count; ++i) {
-        int32_t num = read_s32(off + i * 8);
-        int32_t den = read_s32(off + i * 8 + 4);
+        const int32_t num = read_s32(off + static_cast<uint64_t>(i) * 8);
+        const int32_t den = read_s32(off + static_cast<uint64_t>(i) * 8 + 4);
         buf[i] = (den == 0) ? 0.0 : static_cast<double>(num) / static_cast<double>(den);
     }
     return buf;
 }
 
 } // namespace dng
-
