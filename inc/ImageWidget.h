@@ -7,10 +7,10 @@
 #include <QColor>
 #include <QEvent>
 #include <QImage>
+#include <QMenu>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QWidget>
-#include <QMenu>
 #include <array>
 
 
@@ -77,23 +77,46 @@ public:
     void restoreImg();
 
 private:
+    struct ImageBufferSnapshot
+    {
+        QImage *pixMap = nullptr;
+        QImage *normalDataPixMap = nullptr;
+        unsigned char *rawDataPtr = nullptr;
+        int rawDataBit = 0;
+        unsigned char *pnmDataPtr = nullptr;
+        int pnmDataBit = 0;
+        unsigned char *pgmDataPtr = nullptr;
+        int pgmDataBit = 0;
+        unsigned char *yuvDataPtr = nullptr;
+        int yuvDataBit = 0;
+        unsigned char *rgbDataPtr = nullptr;
+        int rgbDataBit = 0;
+        BayerPatternType rawBayerType = BayerPatternType::BAYER_UNKNOW;
+        ByteOrderType rawByteOrderType = ByteOrderType::RAW_LITTLE_ENDIAN;
+        YuvType yuvType = YuvType::YUV_UNKNOW;
+        OpenedImageType openedImgType = OpenedImageType::UNKNOW_IMG;
+    };
+
     void processWheelZoom(QWheelEvent *event, int zoomDelta);
-    void paintBitMapPixVal(QPoint &viewTopLeftPix, QPainter &painter, int viewPixWidth, int viewPixHeight, QPoint &paintPixValTopLeft);
-    void paintRawPixVal(QPoint &viewTopLeftPix, QPainter &painter, int viewPixWidth, int viewPixHeight, QPoint &paintPixValTopLeft);
-    void paintPnmPixVal(QPoint &viewTopLeftPix, QPainter &painter, int viewPixWidth, int viewPixHeight, QPoint &paintPixValTopLeft);
-    void paintPgmPixVal(QPoint &viewTopLeftPix, QPainter &painter, int viewPixWidth, int viewPixHeight, QPoint &paintPixValTopLeft);
-    void paintYuv444InterleavePixVal(QPoint &viewTopLeftPix, QPainter &painter, int viewPixWidth, int viewPixHeight, QPoint &paintPixValTopLeft);
-    void paintYuv444PlanarPixVal(QPoint &viewTopLeftPix, QPainter &painter, int viewPixWidth, int viewPixHeight, QPoint &paintPixValTopLeft);
-    void paintYuv422UYVYPixVal(QPoint &viewTopLeftPix, QPainter &painter, int viewPixWidth, int viewPixHeight, QPoint &paintPixValTopLeft);
-    void paintYuv422YUYVPixVal(QPoint &viewTopLeftPix, QPainter &painter, int viewPixWidth, int viewPixHeight, QPoint &paintPixValTopLeft);
-    void paintYuv420NV12PixVal(QPoint &viewTopLeftPix, QPainter &painter, int viewPixWidth, int viewPixHeight, QPoint &paintPixValTopLeft);
-    void paintYuv420NV21PixVal(QPoint &viewTopLeftPix, QPainter &painter, int viewPixWidth, int viewPixHeight, QPoint &paintPixValTopLeft);
-    void paintYuv420PYU12PixVal(QPoint &viewTopLeftPix, QPainter &painter, int viewPixWidth, int viewPixHeight, QPoint &paintPixValTopLeft);
-    void paintYuv420PYV12PixVal(QPoint &viewTopLeftPix, QPainter &painter, int viewPixWidth, int viewPixHeight, QPoint &paintPixValTopLeft);
-    void paintYuv400PixVal(QPoint &viewTopLeftPix, QPainter &painter, int viewPixWidth, int viewPixHeight, QPoint &paintPixValTopLeft);
-    void paintRgbPixVal(QPoint &viewTopLeftPix, QPainter &painter, int viewPixWidth, int viewPixHeight, QPoint &paintPixValTopLeft);
+    void drawPixValBackground(QPainter &painter, int viewPixWidth, int viewPixHeight, const QPoint &paintPixValTopLeft, int yOffset, int boxHeight);
+    void paintBitMapPixVal(const QPoint &viewTopLeftPix, QPainter &painter, int viewPixWidth, int viewPixHeight, const QPoint &paintPixValTopLeft);
+    void paintRawPixVal(const QPoint &viewTopLeftPix, QPainter &painter, int viewPixWidth, int viewPixHeight, const QPoint &paintPixValTopLeft);
+    void paintSingleChannelPixVal(const QPoint &viewTopLeftPix, QPainter &painter, int viewPixWidth, int viewPixHeight, const QPoint &paintPixValTopLeft,
+                                  const unsigned char *dataPtr, int bitDepth, const QColor &textColor, const char *prefix = nullptr, bool wordWrap = false);
+    void paintInterleavedRgbPixVal(const QPoint &viewTopLeftPix, QPainter &painter, int viewPixWidth, int viewPixHeight, const QPoint &paintPixValTopLeft,
+                                   const unsigned char *dataPtr, int bitDepth);
+    void paintYuvPixVal(const QPoint &viewTopLeftPix, QPainter &painter, int viewPixWidth, int viewPixHeight, const QPoint &paintPixValTopLeft);
     void setPainterColorShape(QPainter &painter);
     BayerPixelType getPixType(int y, int x, BayerPatternType by);
+    void updateRoiCorner(int cornerIdx, const QPoint &pos, bool ceilSnap);
+    void rescaleRoiCoordinates(float scaleRatio);
+    void applyZoomIdx(int newZoomIdx);
+    void loadPnmOrPgmFile(bool allowColor);
+    void loadHeicFile();
+    void loadRawBuffer(BayerPatternType by, ByteOrderType order, int bitDepth, int pixSize, int width, int height, unsigned char *ownedBuffer);
+    void finishLoad();
+    ImageBufferSnapshot captureBufferState() const;
+    void applyBufferState(const ImageBufferSnapshot &state);
     QString generateRoiDataStr();
     void showRoiDataToText();
     void exportRoiDataToDisk();
@@ -139,22 +162,7 @@ public:
     std::array<QPoint, IMG_PREVIEW_ADJ_CURVE_DOTS> lastCurve;
 
 private:
-    QImage *pixMapBak;
-    unsigned char *rawDataPtrBak;
-    int rawDataBitBak;
-    unsigned char *pnmDataPtrBak;
-    int pnmDataBitBak;
-    unsigned char *pgmDataPtrBak;
-    int pgmDataBitBak;
-    unsigned char *yuvDataPtrBak;
-    int yuvDataBitBak;
-    unsigned char *rgbDataPtrBak;
-    int rgbDataBitBak;
-    QImage *normalDataPixMapBak;
-    BayerPatternType rawBayerTypeBak;
-    ByteOrderType rawByteOrderTypeBak;
-    YuvType yuvTypeBak;
-    OpenedImageType openedImgTypeBak;
+    ImageBufferSnapshot backupState;
     qreal nativeZoomRemainder = 0.0;
 signals:
     void inform_real_Pos(QPointF, QPointF);
