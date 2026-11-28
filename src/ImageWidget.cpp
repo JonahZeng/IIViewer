@@ -221,31 +221,30 @@ void ImageWidget::paintBitMapPixVal(QPoint &viewTopLeftPix, QPainter &painter, i
         }
     }
 
-    painter.setPen(QColor(255, 0, 0));
+    const int imgWidth = pixMap->width();
+    const int imgHeight = pixMap->height();
     for (int h = 0; h < viewPixHeight; h++)
     {
-        for (int w = 0; w < viewPixWidth; w++)
+        if (start_y + h >= imgHeight)
         {
-            QRectF pixValRect(paintPixValTopLeft.x() + w * 96 + 16, paintPixValTopLeft.y() + h * 96 + 16, 64, 21);
-            painter.drawText(pixValRect, Qt::AlignCenter, QString::asprintf("%d", pixMap->pixelColor(start_x + w, start_y + h).red()));
+            continue;
         }
-    }
-    painter.setPen(QColor(0, 255, 0));
-    for (int h = 0; h < viewPixHeight; h++)
-    {
         for (int w = 0; w < viewPixWidth; w++)
         {
-            QRectF pixValRect(paintPixValTopLeft.x() + w * 96 + 16, paintPixValTopLeft.y() + h * 96 + 16 + 21, 64, 21);
-            painter.drawText(pixValRect, Qt::AlignCenter, QString::asprintf("%d", pixMap->pixelColor(start_x + w, start_y + h).green()));
-        }
-    }
-    painter.setPen(QColor(0, 0, 255));
-    for (int h = 0; h < viewPixHeight; h++)
-    {
-        for (int w = 0; w < viewPixWidth; w++)
-        {
-            QRectF pixValRect(paintPixValTopLeft.x() + w * 96 + 16, paintPixValTopLeft.y() + h * 96 + 16 + 21 + 21, 64, 21);
-            painter.drawText(pixValRect, Qt::AlignCenter, QString::asprintf("%d", pixMap->pixelColor(start_x + w, start_y + h).blue()));
+            if (start_x + w >= imgWidth)
+            {
+                continue;
+            }
+            const QColor color = pixMap->pixelColor(start_x + w, start_y + h);
+            const int baseX = paintPixValTopLeft.x() + w * 96 + 16;
+            const int baseY = paintPixValTopLeft.y() + h * 96 + 16;
+
+            painter.setPen(QColor(255, 0, 0));
+            painter.drawText(QRectF(baseX, baseY, 64, 21), Qt::AlignCenter, QString::asprintf("%d", color.red()));
+            painter.setPen(QColor(0, 255, 0));
+            painter.drawText(QRectF(baseX, baseY + 21, 64, 21), Qt::AlignCenter, QString::asprintf("%d", color.green()));
+            painter.setPen(QColor(0, 0, 255));
+            painter.drawText(QRectF(baseX, baseY + 42, 64, 21), Qt::AlignCenter, QString::asprintf("%d", color.blue()));
         }
     }
 }
@@ -492,7 +491,7 @@ void ImageWidget::paintPgmPixVal(QPoint &viewTopLeftPix, QPainter &painter, int 
                     gray = ((unsigned short *)pgmDataPtr)[(yStart + h) * pgmWidth + (xStart + w)];
                 }
 
-                QRectF pixValRect(paintPixValTopLeft.x() + w * 96 + 16, paintPixValTopLeft.y() + h * 96 + 16, 64, 32);
+                QRectF pixValRect(paintPixValTopLeft.x() + w * 96 + 16, paintPixValTopLeft.y() + h * 96 + 32, 64, 32);
 
                 painter.drawText(pixValRect, Qt::AlignCenter, QString::asprintf("%d", gray));
             }
@@ -1375,6 +1374,7 @@ void ImageWidget::paintYuv420PYV12PixVal(QPoint &viewTopLeftPix, QPainter &paint
         }
     }
 
+    // YV12 布局为 Y -> V -> U；界面统一按 Y / U(蓝) / V(红) 顺序展示
     painter.setPen(QColor(0, 50, 255));
     for (int h = 0; h < viewPixHeight; h++)
     {
@@ -1382,19 +1382,20 @@ void ImageWidget::paintYuv420PYV12PixVal(QPoint &viewTopLeftPix, QPainter &paint
         {
             if (yStart + h < yuvHeight && xStart + w < yuvWidth)
             {
-                unsigned int v = 0;
+                unsigned int u = 0;
+                const size_t uIdx = static_cast<size_t>(yuvWidth) * yuvHeight + static_cast<size_t>(yuvWidth) * yuvHeight / 4 + static_cast<size_t>((yStart + h) / 2) * (yuvWidth / 2) + (xStart + w) / 2;
                 if (yuvDataBit <= 8)
                 {
-                    v = ((unsigned char *)yuvDataPtr)[yuvWidth * yuvHeight + ((yStart + h) / 2) * yuvWidth / 2 + (xStart + w) / 2];
+                    u = ((unsigned char *)yuvDataPtr)[uIdx];
                 }
                 else if (yuvDataBit > 8 && yuvDataBit <= 16)
                 {
-                    v = ((unsigned short *)yuvDataPtr)[yuvWidth * yuvHeight + ((yStart + h) / 2) * yuvWidth / 2 + (xStart + w) / 2];
+                    u = ((unsigned short *)yuvDataPtr)[uIdx];
                 }
 
                 QRectF pixValRect(paintPixValTopLeft.x() + w * 96 + 16, paintPixValTopLeft.y() + h * 96 + 16 + 21, 64, 21);
 
-                painter.drawText(pixValRect, Qt::AlignmentFlag::AlignCenter, QString::asprintf("U:%d", uv_disp_mode == 0 ? (int)v - (1 << (yuvDataBit - 1)) : (int)v));
+                painter.drawText(pixValRect, Qt::AlignmentFlag::AlignCenter, QString::asprintf("U:%d", uv_disp_mode == 0 ? (int)u - (1 << (yuvDataBit - 1)) : (int)u));
             }
         }
     }
@@ -1405,19 +1406,20 @@ void ImageWidget::paintYuv420PYV12PixVal(QPoint &viewTopLeftPix, QPainter &paint
         {
             if (yStart + h < yuvHeight && xStart + w < yuvWidth)
             {
-                unsigned int u = 0;
+                unsigned int v = 0;
+                const size_t vIdx = static_cast<size_t>(yuvWidth) * yuvHeight + static_cast<size_t>((yStart + h) / 2) * (yuvWidth / 2) + (xStart + w) / 2;
                 if (yuvDataBit <= 8)
                 {
-                    u = ((unsigned char *)yuvDataPtr)[yuvWidth * yuvHeight + yuvWidth * yuvHeight / 4 + ((yStart + h) / 2) * yuvWidth / 2 + (xStart + w) / 2];
+                    v = ((unsigned char *)yuvDataPtr)[vIdx];
                 }
                 else if (yuvDataBit > 8 && yuvDataBit <= 16)
                 {
-                    u = ((unsigned short *)yuvDataPtr)[yuvWidth * yuvHeight + yuvWidth * yuvHeight / 4 + ((yStart + h) / 2) * yuvWidth / 2 + (xStart + w) / 2];
+                    v = ((unsigned short *)yuvDataPtr)[vIdx];
                 }
 
                 QRectF pixValRect(paintPixValTopLeft.x() + w * 96 + 16, paintPixValTopLeft.y() + h * 96 + 16 + 21 + 21, 64, 21);
 
-                painter.drawText(pixValRect, Qt::AlignmentFlag::AlignCenter, QString::asprintf("V:%d", uv_disp_mode == 0 ? (int)u - (1 << (yuvDataBit - 1)) : (int)u));
+                painter.drawText(pixValRect, Qt::AlignmentFlag::AlignCenter, QString::asprintf("V:%d", uv_disp_mode == 0 ? (int)v - (1 << (yuvDataBit - 1)) : (int)v));
             }
         }
     }
@@ -2317,7 +2319,7 @@ static void decompress14BitData(uint8_t *inputData, int width, int height, uint1
         outputData[j + 0] = (((uint16_t)(inputData[i + 1] & 0x3f)) << 8) | (uint16_t)inputData[i + 0];
         outputData[j + 1] = (((uint16_t)(inputData[i + 3] & 0x0f)) << 10) | (((uint16_t)(inputData[i + 2] & 0xff)) << 2) | (uint16_t)((inputData[i + 1] & 0xc0) >> 6);
         outputData[j + 2] = (((uint16_t)(inputData[i + 5] & 0x03)) << 12) | (((uint16_t)(inputData[i + 4] & 0xff)) << 4) | (uint16_t)((inputData[i + 3] & 0xf0) >> 4);
-        outputData[j + 4] = (((uint16_t)(inputData[i + 6] & 0xff)) << 6) | (uint16_t)((inputData[i + 5] & 0xfc) >> 2);
+        outputData[j + 3] = (((uint16_t)(inputData[i + 6] & 0xff)) << 6) | (uint16_t)((inputData[i + 5] & 0xfc) >> 2);
     }
 }
 
@@ -2341,24 +2343,25 @@ void ImageWidget::setPixmap(BayerPatternType by, ByteOrderType order, int bitDep
     {
         pixSize = 4;
     }
-    releaseBuffer();
-
-    qint64 raw_buffer_length = pixSize * width * height;
-    unsigned char *buffer = new unsigned char[raw_buffer_length];
-    unsigned char *compact_buffer = compact ? new unsigned char[(bitDepth * width * height + 7) / 8] : nullptr;
-
-    pixMap = new QImage(width, height, QImage::Format_Grayscale8);
-    unsigned char *bufferShow = pixMap->bits();
-
     QFile rawFile(*imgName);
-    bool open_result = rawFile.open(QIODevice::ReadOnly);
-    if (!open_result)
+    if (!rawFile.open(QIODevice::ReadOnly))
     {
         QMessageBox::critical(this, "error", "failed to open raw image", QMessageBox::StandardButton::Ok);
         return;
     }
+
+    releaseBuffer();
+
+    const qint64 raw_buffer_length = static_cast<qint64>(pixSize) * width * height;
+    const qint64 compact_buffer_length = (static_cast<qint64>(bitDepth) * width * height + 7) / 8;
+    unsigned char *buffer = new unsigned char[raw_buffer_length];
+    unsigned char *compact_buffer = compact ? new unsigned char[compact_buffer_length] : nullptr;
+
+    pixMap = new QImage(width, height, QImage::Format_Grayscale8);
+    unsigned char *bufferShow = pixMap->bits();
+
     if (compact)
-        rawFile.read((char *)compact_buffer, (bitDepth * width * height + 7) / 8);
+        rawFile.read((char *)compact_buffer, compact_buffer_length);
     else
         rawFile.read((char *)buffer, raw_buffer_length);
     rawFile.close();
@@ -2406,7 +2409,7 @@ void ImageWidget::setPixmap(BayerPatternType by, ByteOrderType order, int bitDep
             {
                 for (qint64 j = 0; j < width; j++)
                 {
-                    bufferShow[i * buffer_show_width + j] = CLIP3(((buffer_us[i * width + j] & 0x00ff << 8) | (buffer_us[i * width + j] & 0xff00 >> 8)) >> (bitDepth - 8), 0, 255);
+                    bufferShow[i * buffer_show_width + j] = CLIP3((((buffer_us[i * width + j] & 0x00ff) << 8) | ((buffer_us[i * width + j] & 0xff00) >> 8)) >> (bitDepth - 8), 0, 255);
                 }
             }
         }
@@ -2430,7 +2433,7 @@ void ImageWidget::setPixmap(BayerPatternType by, ByteOrderType order, int bitDep
             {
                 for (qint64 j = 0; j < width; j++)
                 {
-                    bufferShow[i * buffer_show_width + j] = CLIP3(((buffer_ui[i * width + j] & 0x000000ff << 24) | (buffer_ui[i * width + j] & 0x0000ff00 << 8) | (buffer_ui[i * width + j] & 0x00ff0000 >> 8) | (buffer_ui[i * width + j] & 0xff000000 >> 24)) >> (bitDepth - 8), 0, 255);
+                    bufferShow[i * buffer_show_width + j] = CLIP3((((buffer_ui[i * width + j] & 0x000000ffU) << 24) | ((buffer_ui[i * width + j] & 0x0000ff00U) << 8) | ((buffer_ui[i * width + j] & 0x00ff0000U) >> 8) | ((buffer_ui[i * width + j] & 0xff000000U) >> 24)) >> (bitDepth - 8), 0, 255);
                 }
             }
         }
@@ -2501,7 +2504,7 @@ void ImageWidget::setDngRawPixmap(BayerPatternType by, ByteOrderType order, int 
             {
                 for (qint64 j = 0; j < width; j++)
                 {
-                    bufferShow[i * buffer_show_width + j] = CLIP3(((buffer_us[i * width + j] & 0x00ff << 8) | (buffer_us[i * width + j] & 0xff00 >> 8)) >> (bitDepth - 8), 0, 255);
+                    bufferShow[i * buffer_show_width + j] = CLIP3((((buffer_us[i * width + j] & 0x00ff) << 8) | ((buffer_us[i * width + j] & 0xff00) >> 8)) >> (bitDepth - 8), 0, 255);
                 }
             }
         }
@@ -2525,7 +2528,7 @@ void ImageWidget::setDngRawPixmap(BayerPatternType by, ByteOrderType order, int 
             {
                 for (qint64 j = 0; j < width; j++)
                 {
-                    bufferShow[i * buffer_show_width + j] = CLIP3(((buffer_ui[i * width + j] & 0x000000ff << 24) | (buffer_ui[i * width + j] & 0x0000ff00 << 8) | (buffer_ui[i * width + j] & 0x00ff0000 >> 8) | (buffer_ui[i * width + j] & 0xff000000 >> 24)) >> (bitDepth - 8), 0, 255);
+                    bufferShow[i * buffer_show_width + j] = CLIP3((((buffer_ui[i * width + j] & 0x000000ffU) << 24) | ((buffer_ui[i * width + j] & 0x0000ff00U) << 8) | ((buffer_ui[i * width + j] & 0x00ff0000U) >> 8) | ((buffer_ui[i * width + j] & 0xff000000U) >> 24)) >> (bitDepth - 8), 0, 255);
                 }
             }
         }
@@ -2630,6 +2633,13 @@ void ImageWidget::setRgbPixmap(int bitDepth, int width, int height, int pixSize)
 
     const qint64 total_size = static_cast<qint64>(pixSize) * width * height * 3;
 
+    QFile rgbFile(*imgName);
+    if (!rgbFile.open(QIODevice::ReadOnly))
+    {
+        QMessageBox::critical(this, "error", "failed to open rgb image", QMessageBox::StandardButton::Ok);
+        return;
+    }
+
     releaseBuffer();
 
     unsigned char *buffer = new unsigned char[total_size];
@@ -2637,13 +2647,6 @@ void ImageWidget::setRgbPixmap(int bitDepth, int width, int height, int pixSize)
     int bytesperline = pixMap->bytesPerLine();
     unsigned char *bufferShow = pixMap->bits();
 
-    QFile rgbFile(*imgName);
-    bool open_result = rgbFile.open(QIODevice::ReadOnly);
-    if (!open_result)
-    {
-        QMessageBox::critical(this, "error", "failed to open rgb image", QMessageBox::StandardButton::Ok);
-        return;
-    }
     rgbFile.read((char *)buffer, total_size);
     rgbFile.close();
 
@@ -2696,23 +2699,31 @@ void ImageWidget::setPixmap(YuvType tp, int bitDepth, int width, int height, int
         return;
     }
 
+    const qint64 pixelCount = static_cast<qint64>(width) * height;
     qint64 total_size = 0;
 
     if (tp == YUV444_INTERLEAVE || tp == YUV444_PLANAR)
     {
-        total_size = pixSize * width * height * 3;
+        total_size = static_cast<qint64>(pixSize) * pixelCount * 3;
     }
     else if (tp == YUV422_UYVY || tp == YUV422_YUYV || tp == YUV422_UYVY_AS1 || tp == YUV422_YUYV_AS1)
     {
-        total_size = pixSize * width * height * 2;
+        total_size = static_cast<qint64>(pixSize) * pixelCount * 2;
     }
     else if (tp == YUV420_NV12 || tp == YUV420_NV21 || tp == YUV420P_YU12 || tp == YUV420P_YV12)
     {
-        total_size = pixSize * width * height * 3 / 2;
+        total_size = static_cast<qint64>(pixSize) * pixelCount * 3 / 2;
     }
     else if (tp == YUV400)
     {
-        total_size = pixSize * width * height;
+        total_size = static_cast<qint64>(pixSize) * pixelCount;
+    }
+
+    QFile yuvFile(*imgName);
+    if (!yuvFile.open(QIODevice::ReadOnly))
+    {
+        QMessageBox::critical(this, "error", "failed to open yuv image", QMessageBox::StandardButton::Ok);
+        return;
     }
 
     releaseBuffer();
@@ -2722,13 +2733,6 @@ void ImageWidget::setPixmap(YuvType tp, int bitDepth, int width, int height, int
     int entirpixperline = pixMap->bytesPerLine() / 3;
     unsigned char *bufferShow = pixMap->bits();
 
-    QFile yuvFile(*imgName);
-    bool open_result = yuvFile.open(QIODevice::ReadOnly);
-    if (!open_result)
-    {
-        QMessageBox::critical(this, "error", "failed to open yuv image", QMessageBox::StandardButton::Ok);
-        return;
-    }
     yuvFile.read((char *)buffer, total_size);
     yuvFile.close();
 

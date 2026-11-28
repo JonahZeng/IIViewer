@@ -366,8 +366,8 @@ void convertYUV2RGB888(const unsigned char *yuvBuf, unsigned char *rgb888Buf, in
                 for (int j = 0; j < width; j++)
                 {
                     rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0] = yuvBuf[(i * width) + j];
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = yuvBuf[(width * height) + ((i / 2) * width / 2) + (j / 2)] >> (bitDepth - BIT8);                      // u
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = yuvBuf[(width * height) + (width * height / 4) + ((i / 2) * width / 2) + (j / 2)] >> (bitDepth - BIT8); // v
+                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = yuvBuf[(width * height) + ((i / 2) * width / 2) + (j / 2)];                      // u
+                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = yuvBuf[(width * height) + (width * height / 4) + ((i / 2) * width / 2) + (j / 2)]; // v
                 }
             }
         }
@@ -393,8 +393,8 @@ void convertYUV2RGB888(const unsigned char *yuvBuf, unsigned char *rgb888Buf, in
                 for (int j = 0; j < width; j++)
                 {
                     rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 0] = yuvBuf[(i * width) + j];
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = yuvBuf[(width * height) + ((i / 2) * width / 2) + (j / 2)] >> (bitDepth - BIT8);                      // v
-                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = yuvBuf[(width * height) + (width * height / 4) + ((i / 2) * width / 2) + (j / 2)] >> (bitDepth - BIT8); // u
+                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 2] = yuvBuf[(width * height) + ((i / 2) * width / 2) + (j / 2)];                      // v
+                    rgb888Buf[(i * wholepixperline * 3) + (j * 3) + 1] = yuvBuf[(width * height) + (width * height / 4) + ((i / 2) * width / 2) + (j / 2)]; // u
                 }
             }
         }

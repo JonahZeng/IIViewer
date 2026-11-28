@@ -238,7 +238,7 @@ void CurveAdjustDialog::applyCurveToImage()
         uint8_t* src_img = reinterpret_cast<uint8_t*>(m_originalImage);
         for (int y = 0; y < img_h; y++)
         {
-            for (int x = 0, x_j = 0; x < img_w * 3; x++, x_j++)
+            for (int x = 0, x_j = 0; x < img_w * 3; x += 3, x_j += 1)
             {
                 uint8_t red = src_img[y * img_w * 3 + x];
                 uint8_t green = src_img[y * img_w * 3 + x + 1];
@@ -360,7 +360,7 @@ void CurveAdjustDialog::applyCurveToImage()
             {
                 for (int x = 0; x < img_w; x++)
                 {
-                    yuv_buf_8b[img_h * img_w + y * img_w + x] = src_img[img_h * img_w + y * img_w + x] >> (m_srcImgBits - 8);
+                    yuv_buf_8b[img_h * img_w + y * img_w + x] = src_img[img_h * img_w + y * img_w + x];
                 }
             }
 
@@ -385,7 +385,7 @@ void CurveAdjustDialog::applyCurveToImage()
             {
                 for (int x = 0; x < img_w * 2; x += 2)
                 {
-                    yuv_buf_8b[y * img_w * 2 + x] = src_img[y * img_w * 2 + x] >> (m_srcImgBits - 8);
+                    yuv_buf_8b[y * img_w * 2 + x] = src_img[y * img_w * 2 + x];
                 }
             }
 
@@ -410,7 +410,7 @@ void CurveAdjustDialog::applyCurveToImage()
             {
                 for (int x = 1; x < img_w * 2; x += 2)
                 {
-                    yuv_buf_8b[y * img_w * 2 + x] = src_img[y * img_w * 2 + x] >> (m_srcImgBits - 8);
+                    yuv_buf_8b[y * img_w * 2 + x] = src_img[y * img_w * 2 + x];
                 }
             }
 
@@ -428,8 +428,8 @@ void CurveAdjustDialog::applyCurveToImage()
                 for (int x = 0; x < img_w * 3; x += 3)
                 {
                     yuv_buf_8b[y * img_w * 3 + x] = srcToDispLut[src_img[y * img_w * 3 + x]];
-                    yuv_buf_8b[y * img_w * 3 + x + 1] = src_img[y * img_w * 3 + x + 1] >> (m_srcImgBits - 8);
-                    yuv_buf_8b[y * img_w * 3 + x + 2] = src_img[y * img_w * 3 + x + 2] >> (m_srcImgBits - 8);
+                    yuv_buf_8b[y * img_w * 3 + x + 1] = src_img[y * img_w * 3 + x + 1];
+                    yuv_buf_8b[y * img_w * 3 + x + 2] = src_img[y * img_w * 3 + x + 2];
                 }
             }
 
@@ -454,7 +454,7 @@ void CurveAdjustDialog::applyCurveToImage()
             {
                 for (int x = 0; x < img_w * 2; x++)
                 {
-                    yuv_buf_8b[img_h * img_w + y * img_w * 2 + x] = src_img[img_h * img_w + y * img_w * 2 + x] >> (m_srcImgBits - 8);
+                    yuv_buf_8b[img_h * img_w + y * img_w * 2 + x] = src_img[img_h * img_w + y * img_w * 2 + x];
                 }
             }
 
