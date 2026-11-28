@@ -1,20 +1,144 @@
 #include "DataVisualDlg.h"
 #include <QGroupBox>
 #include <QtDataVisualization/QValue3DAxis>
+#include <array>
+#include <cstdint>
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
 using QtDataVisualization::QSurfaceDataArray;
-// using QtDataVisualization::QSurfaceDataItem;
 using QtDataVisualization::QSurfaceDataProxy;
 using QtDataVisualization::QSurfaceDataRow;
 using QtDataVisualization::QValue3DAxis;
 #endif
 
+namespace
+{
 constexpr int BIT8 = 8;
 constexpr int BIT16 = 16;
 constexpr int BIT32 = 32;
 
-DataVisualDialog::DataVisualDialog(QWidget *parent, bool prepared, ImageWidget *wgt, QPoint st0, QPoint st1) // NOLINT(readability-function-cognitive-complexity)
+inline uint16_t swap16(uint16_t val)
+{
+    return static_cast<uint16_t>(((val & 0x00ffU) << 8) | ((val & 0xff00U) >> 8));
+}
+
+inline uint32_t swap32(uint32_t val)
+{
+    return ((val & 0x000000ffU) << 24) | ((val & 0x0000ff00U) << 8) |
+           ((val & 0x00ff0000U) >> 8) | ((val & 0xff000000U) >> 24);
+}
+
+inline unsigned int readSample(const unsigned char *buffer, int bitDepth, size_t idx, bool bigEndian = false)
+{
+    if (bitDepth <= BIT8)
+    {
+        return buffer[idx];
+    }
+    if (bitDepth <= BIT16)
+    {
+        const uint16_t val = reinterpret_cast<const uint16_t *>(buffer)[idx];
+        return bigEndian ? swap16(val) : val;
+    }
+    if (bitDepth <= BIT32)
+    {
+        const uint32_t val = reinterpret_cast<const uint32_t *>(buffer)[idx];
+        return bigEndian ? swap32(val) : val;
+    }
+    return 0;
+}
+
+void readYuvPixel(YuvType yuvTp, const unsigned char *buffer, int bitDepth,
+                  int lineWidth, int lineHeight, int col, int row,
+                  unsigned int &yVal, unsigned int &uVal, unsigned int &vVal)
+{
+    const size_t planeSize = static_cast<size_t>(lineWidth) * lineHeight;
+    const size_t planarIdx = static_cast<size_t>(row) * lineWidth + col;
+
+    switch (yuvTp)
+    {
+    case YUV444_INTERLEAVE:
+    {
+        const size_t base = planarIdx * 3;
+        yVal = readSample(buffer, bitDepth, base + 0);
+        uVal = readSample(buffer, bitDepth, base + 1);
+        vVal = readSample(buffer, bitDepth, base + 2);
+        break;
+    }
+    case YUV444_PLANAR:
+        yVal = readSample(buffer, bitDepth, planarIdx);
+        uVal = readSample(buffer, bitDepth, planeSize + planarIdx);
+        vVal = readSample(buffer, bitDepth, planeSize * 2 + planarIdx);
+        break;
+    case YUV422_UYVY:
+    case YUV422_UYVY_AS1:
+    {
+        const size_t rowBase = static_cast<size_t>(row) * lineWidth * 2;
+        yVal = readSample(buffer, bitDepth, rowBase + static_cast<size_t>(col) * 2 + 1);
+        uVal = readSample(buffer, bitDepth, rowBase + static_cast<size_t>(col & ~1) * 2 + 0);
+        vVal = readSample(buffer, bitDepth, rowBase + static_cast<size_t>(col | 1) * 2 + 0);
+        break;
+    }
+    case YUV422_YUYV:
+    case YUV422_YUYV_AS1:
+    {
+        const size_t rowBase = static_cast<size_t>(row) * lineWidth * 2;
+        yVal = readSample(buffer, bitDepth, rowBase + static_cast<size_t>(col) * 2 + 0);
+        uVal = readSample(buffer, bitDepth, rowBase + static_cast<size_t>(col & ~1) * 2 + 1);
+        vVal = readSample(buffer, bitDepth, rowBase + static_cast<size_t>(col | 1) * 2 + 1);
+        break;
+    }
+    case YUV420_NV12:
+    case YUV420_NV21:
+    {
+        const size_t uvBase = planeSize + static_cast<size_t>(row / 2) * lineWidth + (col & ~1);
+        const size_t uOff = (yuvTp == YUV420_NV12) ? 0 : 1;
+        yVal = readSample(buffer, bitDepth, planarIdx);
+        uVal = readSample(buffer, bitDepth, uvBase + uOff);
+        vVal = readSample(buffer, bitDepth, uvBase + (1 - uOff));
+        break;
+    }
+    case YUV420P_YU12:
+    case YUV420P_YV12:
+    {
+        const size_t chromaPlane = planeSize / 4;
+        const size_t chromaIdx = static_cast<size_t>(row / 2) * (lineWidth / 2) + (col / 2);
+        const size_t uBase = (yuvTp == YUV420P_YU12) ? planeSize : (planeSize + chromaPlane);
+        const size_t vBase = (yuvTp == YUV420P_YU12) ? (planeSize + chromaPlane) : planeSize;
+        yVal = readSample(buffer, bitDepth, planarIdx);
+        uVal = readSample(buffer, bitDepth, uBase + chromaIdx);
+        vVal = readSample(buffer, bitDepth, vBase + chromaIdx);
+        break;
+    }
+    case YUV400:
+        yVal = readSample(buffer, bitDepth, planarIdx);
+        uVal = 0;
+        vVal = 0;
+        break;
+    default:
+        yVal = 0;
+        uVal = 0;
+        vVal = 0;
+        break;
+    }
+}
+
+Q3DSurface::SelectionFlags selectionModeForId(int idx)
+{
+    switch (idx)
+    {
+    case 2:
+        return Q3DSurface::SelectionItem;
+    case 3:
+        return Q3DSurface::SelectionItemAndRow | Q3DSurface::SelectionSlice | Q3DSurface::SelectionMultiSeries;
+    case 4:
+        return Q3DSurface::SelectionItemAndColumn | Q3DSurface::SelectionSlice | Q3DSurface::SelectionMultiSeries;
+    default:
+        return Q3DSurface::SelectionNone;
+    }
+}
+} // namespace
+
+DataVisualDialog::DataVisualDialog(QWidget *parent, bool prepared, ImageWidget *wgt, QPoint st0, QPoint st1)
     : QDialog(parent), graph(new Q3DSurface())
 {
     QWidget *container = QWidget::createWindowContainer(graph, this);
@@ -27,389 +151,241 @@ DataVisualDialog::DataVisualDialog(QWidget *parent, bool prepared, ImageWidget *
     graph->axisZ()->setTitle("y");
     graph->axisY()->setTitle(tr("pixel value"));
 
-    QVBoxLayout *verticalLayout = new QVBoxLayout(this);
-    QHBoxLayout *horizontalLayout = new QHBoxLayout();
-    QGroupBox *rgbGroup = new QGroupBox(tr("selection mode"));
-    QHBoxLayout *rgbGroupLayout = new QHBoxLayout(rgbGroup);
+    auto *verticalLayout = new QVBoxLayout(this);
+    auto *horizontalLayout = new QHBoxLayout();
+    auto *rgbGroup = new QGroupBox(tr("selection mode"));
+    auto *rgbGroupLayout = new QHBoxLayout(rgbGroup);
     dispR = new QCheckBox("R");
     dispG = new QCheckBox("G");
     dispB = new QCheckBox("B");
     rgbGroupLayout->addWidget(dispR);
     rgbGroupLayout->addWidget(dispG);
     rgbGroupLayout->addWidget(dispB);
-    // rgbGroup->setLayout(rgbGroupLayout);
 
     selectNoItem = new QRadioButton(tr("none"));
     selectNoItem->setChecked(true);
     selectItem = new QRadioButton(tr("item"));
-    selectItem->setChecked(false);
     selectItemAndRow = new QRadioButton(tr("itemAndRow"));
-    selectItemAndRow->setChecked(false);
     selectItemAndCol = new QRadioButton(tr("itemAndCol"));
-    selectItemAndCol->setChecked(false);
-    selectionGroup.addButton(selectNoItem, 1);
-    selectionGroup.addButton(selectItem, 2);
-    selectionGroup.addButton(selectItemAndRow, 3);
-    selectionGroup.addButton(selectItemAndCol, 4);
 
+    const std::array<QRadioButton *, 4> modeButtons = {
+        selectNoItem, selectItem, selectItemAndRow, selectItemAndCol
+    };
     okBtn = new QPushButton(tr("OK"));
     cancelBtn = new QPushButton(tr("Cancel"));
+
     verticalLayout->addWidget(container);
     horizontalLayout->addWidget(rgbGroup);
-    horizontalLayout->addWidget(selectNoItem);
-    horizontalLayout->addWidget(selectItem);
-    horizontalLayout->addWidget(selectItemAndRow);
-    horizontalLayout->addWidget(selectItemAndCol);
-
+    for (int i = 0; i < static_cast<int>(modeButtons.size()); ++i)
+    {
+        selectionGroup.addButton(modeButtons[i], i + 1);
+        horizontalLayout->addWidget(modeButtons[i]);
+    }
     horizontalLayout->addStretch(1);
     horizontalLayout->addWidget(okBtn);
     horizontalLayout->addWidget(cancelBtn);
     verticalLayout->addLayout(horizontalLayout);
+
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     verticalLayout->setMargin(8); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
 #else
     verticalLayout->setContentsMargins(8, 8, 8, 8); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
 #endif
-    // setLayout(verticalLayout);
     resize(1024, 720); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
     setWindowTitle(tr("Data Visual"));
 
-    QSurfaceDataProxy *seriesProxy0 = new QSurfaceDataProxy();
-    series0 = new QSurface3DSeries(seriesProxy0);
-    QSurfaceDataProxy *seriesProxy1 = new QSurfaceDataProxy();
-    series1 = new QSurface3DSeries(seriesProxy1);
-    QSurfaceDataProxy *seriesProxy2 = new QSurfaceDataProxy();
-    series2 = new QSurface3DSeries(seriesProxy2);
+    auto createSeries = []() {
+        auto *series = new QSurface3DSeries(new QSurfaceDataProxy());
+        series->setDrawMode(QSurface3DSeries::DrawSurfaceAndWireframe);
+        series->setFlatShadingEnabled(true);
+        return series;
+    };
+    series0 = createSeries();
+    series1 = createSeries();
+    series2 = createSeries();
 
-    series0->setDrawMode(QSurface3DSeries::DrawSurfaceAndWireframe);
-    series0->setFlatShadingEnabled(true);
-    series1->setDrawMode(QSurface3DSeries::DrawSurfaceAndWireframe);
-    series1->setFlatShadingEnabled(true);
-    series2->setDrawMode(QSurface3DSeries::DrawSurfaceAndWireframe);
-    series2->setFlatShadingEnabled(true);
-
-    const int leftPos = st0.x() < st1.x() ? st0.x() : st1.x();
+    const int leftPos = qMin(st0.x(), st1.x());
+    const int topPos = qMin(st0.y(), st1.y());
     const int width = std::abs(st0.x() - st1.x());
-    const int topPos = st0.y() < st1.y() ? st0.y() : st1.y();
     const int height = std::abs(st0.y() - st1.y());
-    int bitPerPixel = BIT8;
+
+    auto populateSingleSeries = [&](const QColor &color, auto &&sampleAt) {
+        auto *dataArray = new QSurfaceDataArray;
+        dataArray->reserve(height);
+        for (int i = 0; i < height; ++i)
+        {
+            auto *row = new QSurfaceDataRow(width);
+            for (int j = 0; j < width; ++j)
+            {
+                (*row)[j].setPosition(QVector3D(static_cast<float>(j), sampleAt(leftPos + j, topPos + i), static_cast<float>(i)));
+            }
+            dataArray->append(row);
+        }
+        series0->dataProxy()->resetArray(dataArray);
+        series0->setBaseColor(color);
+        series0->setVisible(true);
+        dispR->setChecked(true);
+        dispG->setChecked(false);
+        dispB->setChecked(false);
+        dispG->setDisabled(true);
+        dispB->setDisabled(true);
+        graph->addSeries(series0);
+    };
+
+    auto populateTripleSeries = [&](const std::array<QColor, 3> &colors, auto &&sampleTripletAt) {
+        std::array<QSurfaceDataArray *, 3> arrays = {
+            new QSurfaceDataArray, new QSurfaceDataArray, new QSurfaceDataArray
+        };
+        for (auto *arr : arrays)
+        {
+            arr->reserve(height);
+        }
+        for (int i = 0; i < height; ++i)
+        {
+            std::array<QSurfaceDataRow *, 3> rows = {
+                new QSurfaceDataRow(width), new QSurfaceDataRow(width), new QSurfaceDataRow(width)
+            };
+            for (int j = 0; j < width; ++j)
+            {
+                float c0 = 0.0f;
+                float c1 = 0.0f;
+                float c2 = 0.0f;
+                sampleTripletAt(leftPos + j, topPos + i, c0, c1, c2);
+                (*rows[0])[j].setPosition(QVector3D(static_cast<float>(j), c0, static_cast<float>(i)));
+                (*rows[1])[j].setPosition(QVector3D(static_cast<float>(j), c1, static_cast<float>(i)));
+                (*rows[2])[j].setPosition(QVector3D(static_cast<float>(j), c2, static_cast<float>(i)));
+            }
+            for (int k = 0; k < 3; ++k)
+            {
+                arrays[k]->append(rows[k]);
+            }
+        }
+        const std::array<QSurface3DSeries *, 3> seriesList = {series0, series1, series2};
+        const std::array<QCheckBox *, 3> checkBoxes = {dispR, dispG, dispB};
+        for (int k = 0; k < 3; ++k)
+        {
+            seriesList[k]->dataProxy()->resetArray(arrays[k]);
+            seriesList[k]->setBaseColor(colors[k]);
+            seriesList[k]->setVisible(true);
+            checkBoxes[k]->setChecked(true);
+            graph->addSeries(seriesList[k]);
+        }
+    };
+
+    const std::array<QColor, 3> rgbColors = {QColor(255, 0, 0), QColor(0, 255, 0), QColor(0, 0, 255)};
+
     if (prepared)
     {
-        if (wgt->openedImgType == OpenedImageType::NORMAL_IMG)
+        const int lineWidth = wgt->pixMap->width();
+        switch (wgt->openedImgType)
         {
-            QSurfaceDataArray *dataArray0 = new QSurfaceDataArray;
-            QSurfaceDataArray *dataArray1 = new QSurfaceDataArray;
-            QSurfaceDataArray *dataArray2 = new QSurfaceDataArray;
-            for (int i = 0; i < height; i++)
+        case OpenedImageType::NORMAL_IMG:
+            populateTripleSeries(rgbColors, [wgt](int col, int row, float &r, float &g, float &b) {
+                const QColor c = wgt->pixMap->pixelColor(col, row);
+                r = static_cast<float>(c.red());
+                g = static_cast<float>(c.green());
+                b = static_cast<float>(c.blue());
+            });
+            break;
+
+        case OpenedImageType::PNM_IMG:
+            if (wgt->pixMap->format() == QImage::Format_Grayscale8)
             {
-                QSurfaceDataRow *newRow0 = new QSurfaceDataRow(width);
-                QSurfaceDataRow *newRow1 = new QSurfaceDataRow(width);
-                QSurfaceDataRow *newRow2 = new QSurfaceDataRow(width);
-                for (int j = 0; j < width; j++)
-                {
-                    wgt->pixMap->pixelColor((leftPos + j), (i + topPos)).red();
-                    (*newRow0)[j].setPosition(QVector3D(static_cast<float>(j), static_cast<float>(wgt->pixMap->pixelColor((leftPos + j), (i + topPos)).red()), static_cast<float>(i))); // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
-                    (*newRow1)[j].setPosition(QVector3D(static_cast<float>(j), static_cast<float>(wgt->pixMap->pixelColor((leftPos + j), (i + topPos)).green()), static_cast<float>(i))); // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
-                    (*newRow2)[j].setPosition(QVector3D(static_cast<float>(j), static_cast<float>(wgt->pixMap->pixelColor((leftPos + j), (i + topPos)).blue()), static_cast<float>(i))); // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
-                }
-                dataArray0->append(newRow0);
-                dataArray1->append(newRow1);
-                dataArray2->append(newRow2);
+                const unsigned char *buffer = wgt->pnmDataPtr;
+                const int bitDepth = wgt->pnmDataBit;
+                populateSingleSeries(QColor(100, 100, 100), [buffer, bitDepth, lineWidth](int col, int row) {
+                    return static_cast<float>(readSample(buffer, bitDepth, static_cast<size_t>(row) * lineWidth + col));
+                });
             }
-
-            seriesProxy0->resetArray(dataArray0);
-            seriesProxy1->resetArray(dataArray1);
-            seriesProxy2->resetArray(dataArray2);
-
-            series0->setBaseColor(QColor(255, 0, 0)); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-            series1->setBaseColor(QColor(0, 255, 0)); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-            series2->setBaseColor(QColor(0, 0, 255)); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-
-            series0->setVisible(true);
-            series1->setVisible(true);
-            series2->setVisible(true);
-            dispR->setChecked(true);
-            dispG->setChecked(true);
-            dispB->setChecked(true);
-
-            graph->addSeries(series0);
-            graph->addSeries(series1);
-            graph->addSeries(series2);
-        }
-        else if (wgt->openedImgType == OpenedImageType::PNM_IMG)
-        {
-            bitPerPixel = wgt->pnmDataBit;
-            uchar *buffer = wgt->pnmDataPtr;
-            const int lineWidth = wgt->pixMap->width();
-            QSurfaceDataArray *dataArray0 = new QSurfaceDataArray;
-            QSurfaceDataArray *dataArray1 = new QSurfaceDataArray;
-            QSurfaceDataArray *dataArray2 = new QSurfaceDataArray;
-            for (int i = 0; i < height; i++)
+            else
             {
-                QSurfaceDataRow *newRow0 = new QSurfaceDataRow(width);
-                QSurfaceDataRow *newRow1 = new QSurfaceDataRow(width);
-                QSurfaceDataRow *newRow2 = new QSurfaceDataRow(width);
-                for (int j = 0; j < width; j++)
-                {
-                    const int pix_r = bitPerPixel <= 8 ? buffer[((i + topPos) * lineWidth * 3) + ((leftPos + j) * 3) + 0] : ((uint16_t *)buffer)[((i + topPos) * lineWidth * 3) + ((leftPos + j) * 3) + 0];
-                    const int pix_g = bitPerPixel <= 8 ? buffer[((i + topPos) * lineWidth * 3) + ((leftPos + j) * 3) + 1] : ((uint16_t *)buffer)[((i + topPos) * lineWidth * 3) + ((leftPos + j) * 3) + 1];
-                    const int pix_b = bitPerPixel <= 8 ? buffer[((i + topPos) * lineWidth * 3) + ((leftPos + j) * 3) + 2] : ((uint16_t *)buffer)[((i + topPos) * lineWidth * 3) + ((leftPos + j) * 3) + 2];
-                    (*newRow0)[j].setPosition(QVector3D(static_cast<float>(j), static_cast<float>(pix_r), static_cast<float>(i)));
-                    (*newRow1)[j].setPosition(QVector3D(static_cast<float>(j), static_cast<float>(pix_g), static_cast<float>(i)));
-                    (*newRow2)[j].setPosition(QVector3D(static_cast<float>(j), static_cast<float>(pix_b), static_cast<float>(i)));
-                }
-                dataArray0->append(newRow0);
-                dataArray1->append(newRow1);
-                dataArray2->append(newRow2);
+                const unsigned char *buffer = wgt->pnmDataPtr;
+                const int bitDepth = wgt->pnmDataBit;
+                populateTripleSeries(rgbColors, [buffer, bitDepth, lineWidth](int col, int row, float &r, float &g, float &b) {
+                    const size_t base = (static_cast<size_t>(row) * lineWidth + col) * 3;
+                    r = static_cast<float>(readSample(buffer, bitDepth, base + 0));
+                    g = static_cast<float>(readSample(buffer, bitDepth, base + 1));
+                    b = static_cast<float>(readSample(buffer, bitDepth, base + 2));
+                });
             }
-            seriesProxy0->resetArray(dataArray0);
-            seriesProxy1->resetArray(dataArray1);
-            seriesProxy2->resetArray(dataArray2);
+            break;
 
-            series0->setBaseColor(QColor(255, 0, 0)); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-            series1->setBaseColor(QColor(0, 255, 0)); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-            series2->setBaseColor(QColor(0, 0, 255)); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-            series0->setVisible(true);
-            series1->setVisible(true);
-            series2->setVisible(true);
-            dispR->setChecked(true);
-            dispG->setChecked(true);
-            dispB->setChecked(true);
-            graph->addSeries(series0);
-            graph->addSeries(series1);
-            graph->addSeries(series2);
-        }
-        else if(wgt->openedImgType == OpenedImageType::PGM_IMG)
+        case OpenedImageType::RGB_IMG:
         {
-            bitPerPixel = wgt->pgmDataBit;
-            uchar *buffer = wgt->pgmDataPtr;
-            const int lineWidth = wgt->pixMap->width();
-            QSurfaceDataArray *dataArray0 = new QSurfaceDataArray;
-            for (int i = 0; i < height; i++)
-            {
-                QSurfaceDataRow *newRow0 = new QSurfaceDataRow(width);
-                for (int j = 0; j < width; j++)
-                {
-                    const int pix_gray = bitPerPixel <= 8 ? buffer[((i + topPos) * lineWidth) + (leftPos + j)] : ((uint16_t *)buffer)[((i + topPos) * lineWidth) + (leftPos + j)];
-                    (*newRow0)[j].setPosition(QVector3D(static_cast<float>(j), static_cast<float>(pix_gray), static_cast<float>(i)));
-                }
-                dataArray0->append(newRow0);
-            }
-            seriesProxy0->resetArray(dataArray0);
+            const unsigned char *buffer = wgt->rgbDataPtr;
+            const int bitDepth = wgt->rgbDataBit;
+            populateTripleSeries(rgbColors, [buffer, bitDepth, lineWidth](int col, int row, float &r, float &g, float &b) {
+                const size_t base = (static_cast<size_t>(row) * lineWidth + col) * 3;
+                r = static_cast<float>(readSample(buffer, bitDepth, base + 0));
+                g = static_cast<float>(readSample(buffer, bitDepth, base + 1));
+                b = static_cast<float>(readSample(buffer, bitDepth, base + 2));
+            });
+            break;
+        }
 
-            series0->setBaseColor(QColor(100, 100, 100)); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-            series0->setVisible(true);
+        case OpenedImageType::PGM_IMG:
+        {
+            const unsigned char *buffer = wgt->pgmDataPtr;
+            const int bitDepth = wgt->pgmDataBit;
+            populateSingleSeries(QColor(100, 100, 100), [buffer, bitDepth, lineWidth](int col, int row) {
+                return static_cast<float>(readSample(buffer, bitDepth, static_cast<size_t>(row) * lineWidth + col));
+            });
+            break;
+        }
 
-            dispR->setChecked(true);
-            dispG->setChecked(false);
-            dispB->setChecked(false);
-            graph->addSeries(series0);
-            dispG->setDisabled(true);
-            dispB->setDisabled(true);
-        }
-        else if (wgt->openedImgType == OpenedImageType::RAW_IMG)
+        case OpenedImageType::RAW_IMG:
         {
-            bitPerPixel = wgt->rawDataBit;
-            uchar *buffer = wgt->rawDataPtr;
-            const int lineWidth = wgt->pixMap->width();
-            QSurfaceDataArray *dataArray0 = new QSurfaceDataArray;
-            for (int i = 0; i < height; i++)
-            {
-                QSurfaceDataRow *newRow0 = new QSurfaceDataRow(width);
-                for (int j = 0; j < width; j++)
-                {
-                    int pix_val = 0;
-                    if (bitPerPixel <= BIT8)
-                    {
-                        pix_val = buffer[((i + topPos) * lineWidth) + (leftPos + j)];
-                    }
-                    else if (bitPerPixel <= BIT16)
-                    {
-                        pix_val = ((uint16_t *)buffer)[((i + topPos) * lineWidth) + (leftPos + j)];
-                    }
-                    else if (bitPerPixel <= BIT32)
-                    {
-                        pix_val = (int32_t)((uint32_t *)buffer)[((i + topPos) * lineWidth) + (leftPos + j)];
-                    }
-                    (*newRow0)[j].setPosition(QVector3D(static_cast<float>(j), static_cast<float>(pix_val), static_cast<float>(i)));
-                }
-                dataArray0->append(newRow0);
-            }
-            seriesProxy0->resetArray(dataArray0);
-            series0->setBaseColor(QColor(160, 160, 160)); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-            series0->setVisible(true);
-            // series1->setVisible(false);
-            // series2->setVisible(false);
-            dispR->setChecked(true);
-            dispG->setChecked(false);
-            dispB->setChecked(false);
-            graph->addSeries(series0);
-            // graph->addSeries(series1);
-            // graph->addSeries(series2);
-            dispG->setDisabled(true);
-            dispB->setDisabled(true);
+            const unsigned char *buffer = wgt->rawDataPtr;
+            const int bitDepth = wgt->rawDataBit;
+            const bool isBigEndian = (wgt->rawByteOrderType == ByteOrderType::RAW_BIG_ENDIAN);
+            populateSingleSeries(QColor(160, 160, 160), [buffer, bitDepth, lineWidth, isBigEndian](int col, int row) {
+                return static_cast<float>(readSample(buffer, bitDepth, static_cast<size_t>(row) * lineWidth + col, isBigEndian));
+            });
+            break;
         }
-        else if (wgt->openedImgType == OpenedImageType::YUV_IMG)
+
+        case OpenedImageType::YUV_IMG:
         {
-            bitPerPixel = wgt->yuvDataBit;
-            uchar *buffer = wgt->yuvDataPtr;
-            const int lineWidth = wgt->pixMap->width();
+            const unsigned char *buffer = wgt->yuvDataPtr;
+            const int bitDepth = wgt->yuvDataBit;
             const int lineHeight = wgt->pixMap->height();
             const YuvType yuvTp = wgt->yuvType;
 
-            // Read a single sample from the buffer (handles 8-bit and 10/12/16-bit)
-            auto readSample = [buffer, bitPerPixel](qint64 idx) -> int {
-                if (bitPerPixel <= BIT8)
-                {
-                    return buffer[idx];
-                }
-                return reinterpret_cast<unsigned short *>(buffer)[idx];
-            };
-
-            // Get Y value at image coordinate (col, row)
-            auto getY = [&](int col, int row) -> int {
-                switch (yuvTp)
-                {
-                case YUV444_INTERLEAVE:
-                    return readSample(static_cast<qint64>(row) * lineWidth * 3 + (col * 3) + 0);
-                case YUV444_PLANAR:
-                    return readSample(static_cast<qint64>(row) * lineWidth + col);
-                case YUV422_UYVY:
-                case YUV422_UYVY_AS1:
-                    return readSample(static_cast<qint64>(row) * lineWidth * 2 + (col * 2) + 1);
-                case YUV422_YUYV:
-                case YUV422_YUYV_AS1:
-                    return readSample(static_cast<qint64>(row) * lineWidth * 2 + (col * 2) + 0);
-                case YUV420_NV12:
-                case YUV420_NV21:
-                case YUV420P_YU12:
-                case YUV420P_YV12:
-                case YUV400:
-                    return readSample(static_cast<qint64>(row) * lineWidth + col);
-                default:
-                    return 0;
-                }
-            };
-
-            // Get U value at image coordinate (col, row) with nearest-neighbor upsampling for subsampled formats
-            auto getU = [&](int col, int row) -> int {
-                switch (yuvTp)
-                {
-                case YUV444_INTERLEAVE:
-                    return readSample(static_cast<qint64>(row) * lineWidth * 3 + (col * 3) + 1);
-                case YUV444_PLANAR:
-                    return readSample(static_cast<qint64>(lineWidth) * lineHeight + static_cast<qint64>(row) * lineWidth + col);
-                case YUV422_UYVY:
-                case YUV422_UYVY_AS1:
-                    return readSample(static_cast<qint64>(row) * lineWidth * 2 + ((col & ~1) * 2) + 0);
-                case YUV422_YUYV:
-                case YUV422_YUYV_AS1:
-                    return readSample(static_cast<qint64>(row) * lineWidth * 2 + ((col & ~1) * 2) + 1);
-                case YUV420_NV12:
-                    return readSample(static_cast<qint64>(lineWidth) * lineHeight + static_cast<qint64>(row / 2) * lineWidth + (col & ~1));
-                case YUV420_NV21:
-                    return readSample(static_cast<qint64>(lineWidth) * lineHeight + static_cast<qint64>(row / 2) * lineWidth + (col & ~1) + 1);
-                case YUV420P_YU12:
-                    return readSample(static_cast<qint64>(lineWidth) * lineHeight + static_cast<qint64>(row / 2) * (lineWidth / 2) + (col / 2));
-                case YUV420P_YV12:
-                    return readSample(static_cast<qint64>(lineWidth) * lineHeight + static_cast<qint64>(lineWidth) * lineHeight / 4 + static_cast<qint64>(row / 2) * (lineWidth / 2) + (col / 2));
-                case YUV400:
-                    return 0;
-                default:
-                    return 0;
-                }
-            };
-
-            // Get V value at image coordinate (col, row) with nearest-neighbor upsampling for subsampled formats
-            auto getV = [&](int col, int row) -> int {
-                switch (yuvTp)
-                {
-                case YUV444_INTERLEAVE:
-                    return readSample(static_cast<qint64>(row) * lineWidth * 3 + (col * 3) + 2);
-                case YUV444_PLANAR:
-                    return readSample(static_cast<qint64>(lineWidth) * lineHeight * 2 + static_cast<qint64>(row) * lineWidth + col);
-                case YUV422_UYVY:
-                case YUV422_UYVY_AS1:
-                    return readSample(static_cast<qint64>(row) * lineWidth * 2 + ((col | 1) * 2) + 0);
-                case YUV422_YUYV:
-                case YUV422_YUYV_AS1:
-                    return readSample(static_cast<qint64>(row) * lineWidth * 2 + ((col | 1) * 2) + 1);
-                case YUV420_NV12:
-                    return readSample(static_cast<qint64>(lineWidth) * lineHeight + static_cast<qint64>(row / 2) * lineWidth + (col & ~1) + 1);
-                case YUV420_NV21:
-                    return readSample(static_cast<qint64>(lineWidth) * lineHeight + static_cast<qint64>(row / 2) * lineWidth + (col & ~1));
-                case YUV420P_YU12:
-                    return readSample(static_cast<qint64>(lineWidth) * lineHeight + static_cast<qint64>(lineWidth) * lineHeight / 4 + static_cast<qint64>(row / 2) * (lineWidth / 2) + (col / 2));
-                case YUV420P_YV12:
-                    return readSample(static_cast<qint64>(lineWidth) * lineHeight + static_cast<qint64>(row / 2) * (lineWidth / 2) + (col / 2));
-                case YUV400:
-                    return 0;
-                default:
-                    return 0;
-                }
-            };
-
-            const bool hasUV = (yuvTp != YUV400);
-
-            // Relabel checkboxes to Y/U/V for YUV data
             dispR->setText("Y");
             dispG->setText("U");
             dispB->setText("V");
 
-            QSurfaceDataArray *dataArray0 = new QSurfaceDataArray;
-            QSurfaceDataArray *dataArray1 = new QSurfaceDataArray;
-            QSurfaceDataArray *dataArray2 = new QSurfaceDataArray;
-            for (int i = 0; i < height; i++)
+            if (yuvTp == YUV400)
             {
-                QSurfaceDataRow *newRow0 = new QSurfaceDataRow(width);
-                QSurfaceDataRow *newRow1 = new QSurfaceDataRow(width);
-                QSurfaceDataRow *newRow2 = new QSurfaceDataRow(width);
-                for (int j = 0; j < width; j++)
-                {
-                    const int pix_y = getY(leftPos + j, topPos + i);
-                    (*newRow0)[j].setPosition(QVector3D((float)j, (float)pix_y, (float)i));
-                    if (hasUV)
-                    {
-                        const int pix_u = getU(leftPos + j, topPos + i);
-                        const int pix_v = getV(leftPos + j, topPos + i);
-                        (*newRow1)[j].setPosition(QVector3D((float)j, (float)pix_u, (float)i));
-                        (*newRow2)[j].setPosition(QVector3D((float)j, (float)pix_v, (float)i));
-                    }
-                }
-                dataArray0->append(newRow0);
-                dataArray1->append(newRow1);
-                dataArray2->append(newRow2);
-            }
-
-            seriesProxy0->resetArray(dataArray0);
-            seriesProxy1->resetArray(dataArray1);
-            seriesProxy2->resetArray(dataArray2);
-
-            series0->setBaseColor(QColor(200, 200, 200)); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers) // Y - gray
-            series1->setBaseColor(QColor(0, 50, 255)); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers) // U - blue
-            series2->setBaseColor(QColor(255, 50, 0)); // NOLINT(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers) // V - red
-
-            series0->setVisible(true);
-            series1->setVisible(hasUV);
-            series2->setVisible(hasUV);
-
-            dispR->setChecked(true);
-            dispG->setChecked(hasUV);
-            dispB->setChecked(hasUV);
-
-            graph->addSeries(series0);
-            if (hasUV)
-            {
-                graph->addSeries(series1);
-                graph->addSeries(series2);
+                populateSingleSeries(QColor(200, 200, 200), [buffer, bitDepth, lineWidth](int col, int row) {
+                    return static_cast<float>(readSample(buffer, bitDepth, static_cast<size_t>(row) * lineWidth + col));
+                });
             }
             else
             {
-                dispG->setDisabled(true);
-                dispB->setDisabled(true);
+                const std::array<QColor, 3> yuvColors = {
+                    QColor(200, 200, 200), // Y - gray
+                    QColor(0, 50, 255),    // U - blue
+                    QColor(255, 50, 0),    // V - red
+                };
+                populateTripleSeries(yuvColors, [yuvTp, buffer, bitDepth, lineWidth, lineHeight](int col, int row, float &y, float &u, float &v) {
+                    unsigned int yVal = 0;
+                    unsigned int uVal = 0;
+                    unsigned int vVal = 0;
+                    readYuvPixel(yuvTp, buffer, bitDepth, lineWidth, lineHeight, col, row, yVal, uVal, vVal);
+                    y = static_cast<float>(yVal);
+                    u = static_cast<float>(uVal);
+                    v = static_cast<float>(vVal);
+                });
             }
+            break;
+        }
+
+        default:
+            break;
         }
     }
+
     graph->axisX()->setLabelFormat("%.2f");
     graph->axisZ()->setLabelFormat("%.2f");
     graph->axisX()->setAutoAdjustRange(true);
@@ -424,51 +400,22 @@ DataVisualDialog::DataVisualDialog(QWidget *parent, bool prepared, ImageWidget *
 
     connect(okBtn, &QPushButton::clicked, this, &DataVisualDialog::accept);
     connect(cancelBtn, &QPushButton::clicked, this, &DataVisualDialog::reject);
-    connect(dispR, &QCheckBox::clicked, this, [this](bool checked)
-            { this->series0->setVisible(checked); });
-    connect(dispG, &QCheckBox::clicked, this, [this](bool checked)
-            { this->series1->setVisible(checked); });
-    connect(dispB, &QCheckBox::clicked, this, [this](bool checked)
-            { this->series2->setVisible(checked); });
+    connect(dispR, &QCheckBox::clicked, this, [this](bool checked) { this->series0->setVisible(checked); });
+    connect(dispG, &QCheckBox::clicked, this, [this](bool checked) { this->series1->setVisible(checked); });
+    connect(dispB, &QCheckBox::clicked, this, [this](bool checked) { this->series2->setVisible(checked); });
 
 #if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
-    connect(&selectionGroup, &QButtonGroup::idClicked, this, [this](int idx)
-    {
-        if (idx == 1)
-        {
-            this->graph->setSelectionMode(Q3DSurface::SelectionNone);
-        }
-        else if (idx == 2)
-        {
-            this->graph->setSelectionMode(Q3DSurface::SelectionItem);
-        }
-        else if (idx == 3)
-        {
-            this->graph->setSelectionMode(Q3DSurface::SelectionItemAndRow | Q3DSurface::SelectionSlice | Q3DSurface::SelectionMultiSeries);
-        }
-        else if (idx == 4)
-        {
-            this->graph->setSelectionMode(Q3DSurface::SelectionItemAndColumn | Q3DSurface::SelectionSlice | Q3DSurface::SelectionMultiSeries);
-        }
+    connect(&selectionGroup, &QButtonGroup::idClicked, this, [this](int idx) {
+        this->graph->setSelectionMode(selectionModeForId(idx));
     });
 #else
-    connect(&selectionGroup, QOverload<QAbstractButton *>::of(&QButtonGroup::buttonClicked),
-            [=](QAbstractButton *button)
-            {
-                if (button == selectNoItem)
-                    this->graph->setSelectionMode(Q3DSurface::SelectionNone);
-                else if (button == selectItem)
-                    this->graph->setSelectionMode(Q3DSurface::SelectionItem);
-                else if (button == selectItemAndRow)
-                    this->graph->setSelectionMode(Q3DSurface::SelectionItemAndRow | Q3DSurface::SelectionSlice | Q3DSurface::SelectionMultiSeries);
-                else if (button == selectItemAndCol)
-                    this->graph->setSelectionMode(Q3DSurface::SelectionItemAndColumn | Q3DSurface::SelectionSlice | Q3DSurface::SelectionMultiSeries);
-            });
+    connect(&selectionGroup, QOverload<int>::of(&QButtonGroup::buttonClicked), this, [this](int idx) {
+        this->graph->setSelectionMode(selectionModeForId(idx));
+    });
 #endif
 }
 
 DataVisualDialog::~DataVisualDialog()
 {
-    // destroy();
     delete graph;
 }
