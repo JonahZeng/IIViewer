@@ -19,6 +19,12 @@
 </p>
 
 <p align="center">
+    <a href="https://apps.microsoft.com/store/detail/9P2FMNWM1FSH">
+    <img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Install via ms app store" />
+    </a>
+</p>
+
+<p align="center">
     <a href="./README.md">English</a> | 简体中文
 </p>
 
